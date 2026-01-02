@@ -319,17 +319,60 @@ results = instance.call("main", args)
 (File I/O, HTTP, etc.) without any special runtime support. Fiber yielding
 happens transparently, enabling truly concurrent WASM execution.
 
-### Phase 6: Component Model Foundation
+### Phase 6: Component Model Foundation (IN PROGRESS)
 
 **Goal:** Basic Component Model infrastructure
 
 **Tasks:**
-- [ ] WIT parser (WebAssembly Interface Types)
+- [x] WIT lexer (tokenization for WebAssembly Interface Types)
+- [x] WIT parser (parsing WIT syntax into AST)
+- [x] WIT AST structures (Document, Interface, World, Type definitions)
+- [x] Type definitions (resources, variants, records, enums, flags)
+- [x] Function and parameter definitions
+- [x] Package declarations with versioning
 - [ ] Component binary format parser
-- [ ] Type definitions (resources, variants, records)
 - [ ] Instance representation
 - [ ] Component validation
 - [ ] Basic component tests
+
+**Tests:** 216 tests passing (45 new WIT tests: 26 lexer + 19 parser)
+
+**Implementation Details:**
+- **WIT Lexer**: Full tokenization support for WIT syntax
+  - Keywords: interface, world, type, record, variant, enum, flags, resource, func, use, import, export, package
+  - Built-in types: bool, u8-u64, s8-s64, f32, f64, char, string, list, option, result, tuple
+  - Symbols: colon, semicolon, comma, equals, arrow, braces, parens, angles
+  - Identifiers: kebab-case with optional % escaping
+  - Comments: doc comments (///) and regular comments
+  - Version strings: numeric with dots (e.g., 0.1.0)
+
+- **WIT Parser**: Recursive descent parser for complete WIT grammar
+  - Package declarations: namespace:name@version
+  - Interface definitions with types and functions
+  - World definitions with imports and exports
+  - Type definitions: primitives, lists, options, results, tuples, type references
+  - Record types with fields
+  - Variant types with optional associated types
+  - Enum types (simple case lists)
+  - Flags types (bitfield representations)
+  - Resource types with methods
+  - Function signatures with parameters and results
+  - Doc comment preservation
+
+- **WIT AST**: Complete AST representation
+  - Document (package + top-level items)
+  - Interfaces, Worlds, Type definitions
+  - All WIT type constructs represented
+  - Position tracking for error messages
+
+**Files Created:**
+- `src/awsm/component/wit/token.cr` - Token types and structures
+- `src/awsm/component/wit/lexer.cr` - WIT lexer implementation
+- `src/awsm/component/wit/ast.cr` - WIT AST structures
+- `src/awsm/component/wit/parser.cr` - WIT parser implementation
+- `src/awsm/component/wit.cr` - Module entry point
+- `spec/awsm/component/wit/lexer_spec.cr` - 26 lexer tests
+- `spec/awsm/component/wit/parser_spec.cr` - 19 parser tests
 
 ### Phase 7: Canonical ABI
 
@@ -473,9 +516,17 @@ spec/
   - ✅ Fixed Executor.call to handle both WasmFunction and HostFunction
   - ✅ Fixed program counter (PC) save/restore for recursive calls
   - ✅ Fixed funcref/externref indexing bug (0 conflicted with null, now uses 1-based internal representation)
-- **Phases 6-11:** ⏳ Not started
+- **Phase 6:** 🔄 In Progress (Component Model Foundation)
+  - ✅ WIT lexer and tokenizer (26 tests)
+  - ✅ WIT parser with full grammar support (19 tests)
+  - ✅ Complete WIT AST structures (Document, Interface, World, all type definitions)
+  - ✅ Package declarations with versioning
+  - ⏳ Component binary format parser
+  - ⏳ Instance representation
+  - ⏳ Component validation
+- **Phases 7-11:** ⏳ Not started
 
-**Next Up:** Phase 6 - Component Model Foundation (WIT parser, type definitions)
+**Next Up:** Phase 6 (continued) - Component binary format parser and validation
 
 **Note:** All essential WASM 1.0 runtime features are now complete! The runtime can execute real-world WASM programs with imports, exports, recursion, memory initialization, table initialization, and start functions.
 
