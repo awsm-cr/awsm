@@ -1,0 +1,192 @@
+module Awsm::Binary
+  # Binary reader for WASM binary format
+  #
+  # Provides convenient methods for reading WASM data types from a binary stream,
+  # with position tracking for error reporting.
+  class Reader
+    getter io : IO
+    getter position : Int64
+
+    def initialize(@io : IO)
+      @position = 0_i64
+    end
+
+    # Read a single byte
+    def read_byte : UInt8
+      byte = @io.read_byte
+      raise UnexpectedEnd.new("byte") if byte.nil?
+      @position += 1
+      byte
+    end
+
+    # Read exactly n bytes
+    def read_bytes(n : Int32) : Bytes
+      bytes = Bytes.new(n)
+      bytes_read = @io.read(bytes)
+      raise UnexpectedEnd.new("bytes") if bytes_read != n
+      @position += n
+      bytes
+    end
+
+    # Read a UInt32 in little-endian format
+    def read_u32_le : UInt32
+      bytes = read_bytes(4)
+      IO::ByteFormat::LittleEndian.decode(UInt32, bytes)
+    end
+
+    # Read a UInt64 in little-endian format
+    def read_u64_le : UInt64
+      bytes = read_bytes(8)
+      IO::ByteFormat::LittleEndian.decode(UInt64, bytes)
+    end
+
+    # Read a Float32 in little-endian format
+    def read_f32_le : Float32
+      bytes = read_bytes(4)
+      IO::ByteFormat::LittleEndian.decode(Float32, bytes)
+    end
+
+    # Read a Float64 in little-endian format
+    def read_f64_le : Float64
+      bytes = read_bytes(8)
+      IO::ByteFormat::LittleEndian.decode(Float64, bytes)
+    end
+
+    # Read unsigned LEB128-encoded integer
+    def read_unsigned_leb128 : UInt64
+      LEB128.read_unsigned(@io).tap { |_| update_position }
+    end
+
+    # Read signed LEB128-encoded integer
+    def read_signed_leb128 : Int64
+      LEB128.read_signed(@io).tap { |_| update_position }
+    end
+
+    # Read unsigned LEB128 as UInt32
+    def read_u32 : UInt32
+      LEB128.read_u32(@io).tap { |_| update_position }
+    end
+
+    # Read unsigned LEB128 as UInt64
+    def read_u64 : UInt64
+      LEB128.read_u64(@io).tap { |_| update_position }
+    end
+
+    # Read signed LEB128 as Int32
+    def read_i32 : Int32
+      LEB128.read_i32(@io).tap { |_| update_position }
+    end
+
+    # Read signed LEB128 as Int64
+    def read_i64 : Int64
+      LEB128.read_i64(@io).tap { |_| update_position }
+    end
+
+    # Read a UTF-8 encoded string
+    # Format: length (u32) followed by UTF-8 bytes
+    def read_name : String
+      length = read_u32
+      bytes = read_bytes(length.to_i32)
+      String.new(bytes)
+    rescue ex : ArgumentError
+      raise ParseError.new("Invalid UTF-8 in name: #{ex.message}")
+    end
+
+    # Read a value type
+    def read_value_type : ValueType
+      byte = read_byte
+      ValueType.from_byte(byte)
+    end
+
+    # Read a result type (vector of value types)
+    def read_result_type : ResultType
+      count = read_u32
+      types = Array(ValueType).new(count.to_i32)
+      count.times do
+        types << read_value_type
+      end
+      ResultType.new(types)
+    end
+
+    # Read a function type
+    def read_func_type : FuncType
+      tag = read_byte
+      raise ParseError.new("Invalid function type tag: 0x#{tag.to_s(16)}") unless tag == 0x60
+
+      params = read_result_type
+      results = read_result_type
+      FuncType.new(params, results)
+    end
+
+    # Read limits
+    def read_limits : Limits
+      flags = read_byte
+      case flags
+      when 0x00
+        min = read_u32
+        Limits.new(min)
+      when 0x01
+        min = read_u32
+        max = read_u32
+        Limits.new(min, max)
+      else
+        raise ParseError.new("Invalid limits flags: 0x#{flags.to_s(16)}")
+      end
+    end
+
+    # Read memory type
+    def read_mem_type : MemType
+      limits = read_limits
+      MemType.new(limits)
+    end
+
+    # Read table type
+    def read_table_type : TableType
+      elem_type = read_value_type
+      limits = read_limits
+      TableType.new(limits, elem_type)
+    end
+
+    # Read global type
+    def read_global_type : GlobalType
+      value_type = read_value_type
+      mutability = read_byte
+      case mutability
+      when 0x00
+        GlobalType.new(value_type, false)
+      when 0x01
+        GlobalType.new(value_type, true)
+      else
+        raise ParseError.new("Invalid mutability: 0x#{mutability.to_s(16)}")
+      end
+    end
+
+    # Read a vector (length-prefixed array)
+    def read_vector(&block : -> T) : Array(T) forall T
+      count = read_u32
+      Array(T).new(count.to_i32) { yield }
+    end
+
+    # Check if we've reached the end of input
+    def eof? : Bool
+      @io.peek.try(&.empty?) || false
+    end
+
+    # Skip n bytes
+    def skip(n : Int32) : Nil
+      read_bytes(n)
+      nil
+    end
+
+    private def update_position
+      # LEB128 reading updates the IO position but not our position tracker
+      # We need to sync them
+      if @io.responds_to?(:pos)
+        @position = @io.pos.to_i64
+      else
+        # If the IO doesn't support pos, we can't track accurately
+        # This is fine for most cases as we mainly use position for error reporting
+      end
+    end
+  end
+end
