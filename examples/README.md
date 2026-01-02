@@ -37,7 +37,33 @@ crystal run examples/example_name.cr
 
 **Why This Matters:** Recursion is fundamental to WASM programs. This example proves that function calls, stack management, and execution context switching work correctly.
 
-### 2. `run_simple_add.cr` - WASM Module with Host Function Imports
+### 2. `run_string_length.cr` - String Length Calculator with Data Segments
+
+**Demonstrates:**
+- Data segment initialization (pre-loading strings into memory)
+- Memory read operations (i32.load8_u)
+- Loop constructs for iteration
+- String processing in WASM
+
+**WASM Module:** `string_length.wat` / `string_length.wasm`
+- Contains a data segment with "Hello, WASM!" pre-loaded at offset 0
+- Exports `strlen` function that counts bytes until null terminator
+- Demonstrates both pre-loaded and runtime-written strings
+
+**Output:**
+```
+=== String Length Calculator (Data Segments) ===
+...
+String loaded in memory at offset 0: "Hello, WASM!"
+strlen(0) = 12
+✓ Correct!
+✓ strlen(100) = 4 (expected 4) for "AWSM"
+✓ strlen(200) = 7 (expected 7) for "Crystal"
+```
+
+**Why This Matters:** Data segments are how WASM modules include constants, string literals, and initialized data. This is essential for real-world programs.
+
+### 3. `run_simple_add.cr` - WASM Module with Host Function Imports
 
 **Demonstrates:**
 - Loading and parsing WASM binary modules
@@ -60,7 +86,7 @@ Result: 24
 ✓ Success! The WASM module correctly used the host function.
 ```
 
-### 3. `fiber_demo.cr` - Fiber-Aware Host Functions
+### 4. `fiber_demo.cr` - Fiber-Aware Host Functions
 
 **Demonstrates:**
 - Crystal's fiber scheduler integration
@@ -88,7 +114,7 @@ Key Takeaways:
 3. Crystal's standard library I/O (File, HTTP, etc.) just works
 ```
 
-### 4. `inspect_module.cr` - Module Inspection Tool
+### 5. `inspect_module.cr` - Module Inspection Tool
 
 **Demonstrates:**
 - Binary format parsing
@@ -106,6 +132,7 @@ crystal run examples/inspect_module.cr
 The examples include WebAssembly Text format (`.wat`) files alongside their compiled binary (`.wasm`) versions:
 
 - `factorial.wat` - Recursive factorial calculator
+- `string_length.wat` - String processing with data segments
 - `simple_add.wat` - Host function import example
 
 To recompile WAT files to WASM, use the `wat2wasm` tool from the [WebAssembly Binary Toolkit (WABT)](https://github.com/WebAssembly/wabt):
