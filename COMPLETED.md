@@ -361,17 +361,209 @@ happens transparently, enabling truly concurrent WASM execution.
 
 ---
 
+## ✅ Phase 8: Component Linking (COMPLETED)
+
+**Goal:** Connect components together
+
+**Tasks:**
+- [x] Component instance creation
+- [x] Import/export resolution
+- [x] Resource type matching
+- [x] Instance linking
+- [x] Composition tests
+
+**Tests:** 371 tests passing (12 new component linking tests)
+
+**Implementation Details:**
+- **ComponentInstance**: Runtime representation of instantiated components
+  - Separate index spaces for all component item types (core modules, core instances, components, instances, functions, values, types)
+  - Export management with type information
+  - Methods for adding and retrieving items from each index space
+
+- **ComponentLinker**: Import/export resolution and instantiation
+  - Define imports by name with kind and value
+  - Get registered imports
+  - Instantiate components with full import resolution
+  - Recursive instantiation for nested components
+  - Type instantiation, import resolution, component/instance instantiation, and export processing
+
+**Files Created:**
+- `src/awsm/component/instance.cr` - Component instance representation
+- `src/awsm/component/linker.cr` - Component linking implementation
+- `spec/awsm/component/linker_spec.cr` - 12 comprehensive linking tests
+
+---
+
+## ✅ Phase 9: WASI Core Interfaces (Preview2) (COMPLETED)
+
+**Goal:** Essential WASI functionality with fiber-aware I/O
+
+**Tasks:**
+- [x] wasi:io/streams (fiber-aware read/write)
+- [x] wasi:filesystem/types
+- [x] wasi:filesystem/preopens
+- [x] wasi:cli/environment
+- [x] wasi:cli/exit
+- [x] wasi:cli/stdin, stdout, stderr
+- [x] WASI integration tests
+
+**Tests:** 418 tests passing (47 new WASI tests: 10 resource table + 10 I/O + 8 CLI + 6 context + 13 filesystem)
+
+**Implementation Details:**
+- **WASI Types**: Core types and Result type for error handling
+  - `Errno` enum with all WASI error codes
+  - `StreamError` enum for I/O errors
+  - `Result(T, E)` struct similar to Rust's Result type
+  - Type aliases for file descriptors, sizes, timestamps
+
+- **Resource Table**: MT-safe resource handle management
+  - Generic `ResourceTable(T)` for managing any resource type
+  - Conditional mutex for MT support
+  - Handle allocation, retrieval, removal
+  - Used for streams, file descriptors, etc.
+
+- **I/O Streams**: Fiber-aware input/output streams
+  - `InputStream`: read, blocking_read, skip operations
+  - `OutputStream`: write, blocking_write, flush operations
+  - All operations work with Crystal's fiber scheduler automatically
+  - Error handling with Result types
+
+- **CLI Interfaces**:
+  - `Environment`: Environment variable and argument management
+  - `StandardStreams`: stdin, stdout, stderr management with resource tables
+  - `Exit`: Process exit functionality
+
+- **Filesystem**:
+  - `FileDescriptor`: File and directory operations
+  - File types (regular, directory, symlink, device, socket)
+  - File descriptors with open/read/write/stat/readdir operations
+  - Preopened directories for sandboxing
+  - File metadata with FileStat structure
+  - Directory entry listing
+
+- **WASI Context**: Main WASI context providing all functionality
+  - Environment and CLI support
+  - Stream I/O operations
+  - Filesystem operations (open, read, write, stat, readdir, close)
+  - Preopen management
+  - All operations return Result types for proper error handling
+
+**Files Created:**
+- `src/awsm/wasi/types.cr` - Core WASI types and Result type
+- `src/awsm/wasi/resource_table.cr` - MT-safe resource management
+- `src/awsm/wasi/io.cr` - Fiber-aware I/O streams
+- `src/awsm/wasi/cli.cr` - CLI environment interfaces
+- `src/awsm/wasi/filesystem.cr` - Filesystem types and operations
+- `src/awsm/wasi.cr` - Main WASI context
+- `spec/awsm/wasi/resource_table_spec.cr` - 10 resource table tests
+- `spec/awsm/wasi/io_spec.cr` - 10 I/O stream tests
+- `spec/awsm/wasi/cli_spec.cr` - 8 CLI tests
+- `spec/awsm/wasi/context_spec.cr` - 6 WASI context tests
+- `spec/awsm/wasi/filesystem_spec.cr` - 13 filesystem tests
+
+**Key Features:**
+- ✅ Automatic fiber yielding during I/O (Crystal standard library integration)
+- ✅ Result types for consistent error handling
+- ✅ MT-ready design with conditional compilation
+- ✅ WASI Preview 2 interfaces
+- ✅ Full filesystem support with preopens for sandboxing
+
+---
+
+## ✅ Phase 10.5: CLI Run Command (COMPLETED)
+
+**Goal:** Execute WASM files directly from CLI
+
+**Tasks:**
+- [x] Add 'run' command to CLI
+- [x] Integrate with core interpreter for module execution
+- [x] Integrate with WASI for component execution
+- [x] Support command-line arguments
+- [x] Support environment variable passing
+- [x] Support stdin/stdout/stderr redirection
+- [x] Handle exit codes properly
+- [x] Add tests for run command
+
+**Tests:** 427 tests passing (9 new CLI run command tests)
+
+**Implementation Details:**
+- **CLI Run Command**: Execute WebAssembly modules from command line
+  - Parses and validates WASM files
+  - Creates WASI context with args, env, and preopens
+  - Sets up WASI imports (proc_exit, fd_write, args_sizes_get, environ_sizes_get)
+  - Instantiates modules with runtime and linker
+  - Calls _start or main export
+  - Returns proper exit codes
+
+- **Command-line Options**:
+  - `-i, --input FILE` - Specify WASM file to execute
+  - `--env KEY=VALUE` - Set environment variables (can be repeated)
+  - `--dir PATH` - Preopen directories for filesystem access (can be repeated)
+  - `-v, --verbose` - Verbose execution output
+  - Arguments after the command are passed to the WASM module
+
+- **Error Handling**:
+  - WASI exit exceptions caught and converted to exit codes
+  - Missing exports handled gracefully
+  - Invalid WASM files rejected with clear error messages
+  - File not found errors
+  - Invalid magic number detection
+
+- **Exit Code Handling**:
+  - proc_exit calls from WASM raise ExitException
+  - ExitException caught by CLI and returned as exit code
+  - main function returns used as exit code if present
+  - 0 for successful execution, 1 for errors
+
+**Files Modified:**
+- `src/awsm/cli.cr` - Added run command and WASI integration
+- `src/awsm/wasi/cli.cr` - Added ExitException for controlled exits
+- `src/awsm/runtime/instance.cr` - Changed export not found to use KeyError
+- `spec/awsm/cli_spec.cr` - 9 comprehensive tests for run command
+
+**Usage Examples:**
+```bash
+# Run a WASM module
+awsm run -i program.wasm
+
+# Pass arguments to the WASM program
+awsm run -i program.wasm arg1 arg2 arg3
+
+# Set environment variables
+awsm run -i program.wasm --env FOO=bar --env BAZ=qux
+
+# Preopen directories for filesystem access
+awsm run -i program.wasm --dir /tmp --dir /home/user/data
+
+# Combine options with verbose output
+awsm run -i program.wasm --env PATH=/usr/bin --dir /tmp arg1 arg2 -v
+```
+
+**Key Features:**
+- ✅ Full WASM module execution
+- ✅ WASI context integration
+- ✅ Command-line argument passing
+- ✅ Environment variable support
+- ✅ Preopened directory support
+- ✅ Proper exit code handling
+- ✅ Error reporting with stack traces in verbose mode
+
+---
+
 ## Summary
 
-**Total Tests:** 359 passing
-**Phases Completed:** 1, 2, 3, 4, 5, 6, 7, 7.5
+**Total Tests:** 427 passing
+**Phases Completed:** 1, 2, 3, 4, 5, 6, 7, 7.5, 8, 9, 10.5
 
 **Key Achievements:**
 - ✅ Full WASM 1.0 runtime with all instructions
 - ✅ Fiber-aware host function integration
 - ✅ Complete Component Model parsing and validation
+- ✅ Component linking and instantiation
 - ✅ WIT parser, printer, and AST
 - ✅ Canonical ABI size/alignment calculations
-- ✅ CLI tool for component inspection and validation
+- ✅ CLI tool for component inspection, validation, and execution
+- ✅ WASI Preview 2 core interfaces (I/O, filesystem, CLI)
+- ✅ Direct WASM module execution from CLI
 - ✅ MT-ready design throughout
-- ✅ 359 tests with comprehensive coverage
+- ✅ 427 tests with comprehensive coverage

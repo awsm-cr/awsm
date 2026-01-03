@@ -231,7 +231,7 @@ module Awsm::Runtime
     # Call an exported function
     def call(name : String, args : Array(Value)) : Array(Value)
       export = @exports[name]?
-      raise "Export not found: #{name}" unless export
+      raise KeyError.new("Export not found: #{name}") unless export
       raise "Export is not a function: #{name}" unless export.kind.function?
 
       func_idx = @function_addrs[export.index]

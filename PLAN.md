@@ -106,48 +106,23 @@ Using the newer Component Model instead of preview1:
 
 **See [COMPLETED.md](COMPLETED.md) for details on finished phases.**
 
-- ✅ Phase 1: Core WASM Foundation (39 tests)
-- ✅ Phase 2: Core Validation (47 tests)
-- ✅ Phase 3: Core Interpreter (137 tests)
-- ✅ Phase 4: Full Core Instruction Set (149 tests)
-- ✅ Phase 5: Host Function Integration (171 tests)
-- ✅ Phase 6: Component Model Foundation (339 tests)
-- ✅ Phase 7: Canonical ABI (359 tests)
-- ✅ Phase 7.5: CLI Tool (359 tests)
+- ✅ Phase 1: Core WASM Foundation
+- ✅ Phase 2: Core Validation
+- ✅ Phase 3: Core Interpreter
+- ✅ Phase 4: Full Core Instruction Set
+- ✅ Phase 5: Host Function Integration
+- ✅ Phase 6: Component Model Foundation
+- ✅ Phase 7: Canonical ABI
+- ✅ Phase 7.5: CLI Tool
+- ✅ Phase 8: Component Linking
+- ✅ Phase 9: WASI Core Interfaces (Preview2)
+- ✅ Phase 10.5: CLI Run Command
 
-**Current Test Count:** 359 passing
+**Current Test Count:** 427 passing
 
 ---
 
 ## Remaining Work
-
-### Phase 8: Component Linking
-
-**Goal:** Connect components together
-
-**Tasks:**
-- [ ] Component instance creation
-- [ ] Import/export resolution
-- [ ] Resource type matching
-- [ ] Instance linking
-- [ ] Composition tests
-
-### Phase 9: WASI Core Interfaces (Preview2)
-
-**Goal:** Essential WASI functionality
-
-**Tasks:**
-- [ ] wasi:io/streams (fiber-aware read/write)
-- [ ] wasi:filesystem/types
-- [ ] wasi:filesystem/preopens
-- [ ] wasi:cli/environment
-- [ ] wasi:cli/exit
-- [ ] wasi:cli/stdin, stdout, stderr
-- [ ] WASI integration tests
-
-**Key Implementation:**
-- All I/O operations must work with Crystal's fiber scheduler
-- Use Crystal's standard library for actual I/O (it's already fiber-aware)
 
 ### Phase 10: Extended WASI Interfaces
 
@@ -160,30 +135,6 @@ Using the newer Component Model instead of preview1:
 - [ ] wasi:sockets (fiber-aware networking)
 - [ ] wasi:http (if applicable)
 - [ ] Full WASI test suite
-
-### Phase 10.5: CLI Run Command
-
-**Goal:** Execute WASM files directly from CLI
-
-**Tasks:**
-- [ ] Add 'run' command to CLI
-- [ ] Integrate with core interpreter for module execution
-- [ ] Integrate with WASI for component execution
-- [ ] Support command-line arguments
-- [ ] Support environment variable passing
-- [ ] Support stdin/stdout/stderr redirection
-- [ ] Handle exit codes properly
-- [ ] Add tests for run command
-
-**Rationale:** With WASI implemented, the CLI can execute a wide range of WASM modules
-that require system interfaces. This provides a complete end-user experience.
-
-**Example Usage:**
-```bash
-awsm run program.wasm arg1 arg2
-awsm run --env KEY=VALUE program.wasm
-awsm run --dir /host/path:/guest/path program.wasm
-```
 
 ### Phase 11: Polish and Optimization
 
@@ -216,16 +167,13 @@ awsm run --dir /host/path:/guest/path program.wasm
 
 ## Current Status
 
-- **Phases 1-7.5:** ✅ Complete (359 tests passing)
-- **Phase 8:** ⏳ Not started (Component Linking)
-- **Phase 9:** ⏳ Not started (WASI Core Interfaces)
+- **Phases 1-9, 10.5:** ✅ Complete (427 tests passing)
 - **Phase 10:** ⏳ Not started (Extended WASI Interfaces)
-- **Phase 10.5:** ⏳ Not started (CLI Run Command)
 - **Phase 11:** ⏳ Not started (Polish and Optimization)
 
-**Next Up:** Phase 8 (Component Linking) or Phase 9 (WASI Core Interfaces)
+**Next Up:** Phase 10 (Extended WASI Interfaces) or Phase 11 (Polish and Optimization)
 
-**Note:** All essential WASM 1.0 runtime features and Component Model parsing/validation are complete! The runtime can execute WASM programs with imports, exports, recursion, and full component model support for parsing and validation.
+**Note:** WASM 1.0 runtime, Component Model linking, WASI Preview 2 core interfaces, and CLI execution are all complete! The runtime can execute WASM programs from the command line with full component model support, fiber-aware I/O, WASI filesystem/CLI interfaces, and proper argument/environment handling.
 
 ## Notes
 

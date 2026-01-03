@@ -2,9 +2,26 @@
 
 This directory contains practical examples demonstrating various features of the AWSM WebAssembly runtime.
 
-## Running Examples
+## Quick Start: Run Command ⚡
 
-All examples should be run from the project root directory:
+The easiest way to execute WebAssembly modules is with the `awsm run` command:
+
+```bash
+# Build the CLI
+crystal build src/cli_main.cr -o bin/awsm
+
+# Run a WASM module
+./bin/awsm run -i examples/hello.wasm
+
+# With arguments and environment
+./bin/awsm run -i examples/hello.wasm --env FOO=bar arg1 arg2
+```
+
+**📖 See [RUN_EXAMPLES.md](RUN_EXAMPLES.md) for complete run command documentation and examples.**
+
+## Running Programmatic Examples
+
+For examples that demonstrate the API, run them from the project root directory:
 
 ```bash
 crystal run examples/example_name.cr
