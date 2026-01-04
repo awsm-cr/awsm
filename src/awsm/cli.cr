@@ -1,4 +1,5 @@
 require "option_parser"
+require "log"
 require "./component"
 require "./runtime/store"
 require "./runtime/linker"
@@ -10,6 +11,7 @@ require "./binary/parser"
 module Awsm
   # CLI for AWSM - WebAssembly Component Model tools
   class CLI
+    Log = ::Log.for(self)
     # Exception for early CLI exit
     class EarlyExit < Exception
       getter code : Int32
@@ -61,13 +63,13 @@ module Awsm
       when "inspect"
         inspect_component
       when "version"
-        puts "AWSM v#{VERSION}"
+        Log.info { "AWSM v#{VERSION}" }
         return 0
       when "help", nil
         print_help
         return 0
       else
-        STDERR.puts "Unknown command: #{@command}"
+        Log.error { "Unknown command: #{@command}" }
         print_help
         return 1
       end
@@ -76,8 +78,8 @@ module Awsm
     rescue ex : EarlyExit
       ex.code
     rescue ex : Exception
-      STDERR.puts "Error: #{ex.message}"
-      STDERR.puts ex.backtrace.join("\n") if @verbose
+      Log.error { "Error: #{ex.message}" }
+      Log.debug { ex.backtrace.join("\n") }
       1
     end
 
@@ -98,7 +100,7 @@ module Awsm
           if env =~ /^([^=]+)=(.*)$/
             @env_vars[$1] = $2
           else
-            STDERR.puts "ERROR: Invalid env format. Use KEY=VALUE"
+            Log.error { "Invalid env format. Use KEY=VALUE" }
             raise EarlyExit.new(1)
           end
         end
@@ -117,12 +119,12 @@ module Awsm
         end
 
         opts.on("--version", "Show version") do
-          puts "AWSM v#{VERSION}"
+          Log.info { "AWSM v#{VERSION}" }
           raise EarlyExit.new(0)
         end
 
         opts.invalid_option do |flag|
-          STDERR.puts "ERROR: #{flag} is not a valid option."
+          Log.error { "#{flag} is not a valid option." }
           print_help
           raise EarlyExit.new(1)
         end
@@ -143,7 +145,7 @@ module Awsm
 
     # Print help message
     private def print_help
-      puts <<-HELP
+      Log.info { <<-HELP
       AWSM - WebAssembly Component Model Tools
 
       Commands:
@@ -181,51 +183,50 @@ module Awsm
         awsm inspect -i component.wasm
 
       HELP
+      }
     end
 
     # Parse a WIT file
     private def parse_wit
       unless input_file = @input_file
-        STDERR.puts "Error: Input file required (use -i or --input)"
+        Log.error { "Input file required (use -i or --input)" }
         raise EarlyExit.new(1)
       end
 
       unless File.exists?(input_file)
-        STDERR.puts "Error: File not found: #{input_file}"
+        Log.error { "File not found: #{input_file}" }
         raise EarlyExit.new(1)
       end
 
-      puts "Parsing WIT file: #{input_file}" if @verbose
+      Log.debug { "Parsing WIT file: #{input_file}" }
 
       # Read and parse WIT file
       wit_content = File.read(input_file)
       lexer = Component::WIT::Lexer.new(wit_content)
       tokens = lexer.tokenize
 
-      puts "Lexed #{tokens.size} tokens" if @verbose
+      Log.debug { "Lexed #{tokens.size} tokens" }
 
       parser = Component::WIT::Parser.new(tokens)
       doc = parser.parse
 
-      puts "Successfully parsed WIT file"
-      puts
+      Log.info { "Successfully parsed WIT file" }
 
       # Print document structure
       if pkg = doc.package
         version_str = pkg.version ? "@#{pkg.version}" : ""
-        puts "Package: #{pkg.namespace}:#{pkg.name}#{version_str}"
-        puts
+        Log.info { "Package: #{pkg.namespace}:#{pkg.name}#{version_str}" }
       end
 
-      puts "Items: #{doc.items.size}"
+      Log.info { "Items: #{doc.items.size}" }
       doc.items.each do |item|
         case item
         when Component::WIT::AST::Interface
-          puts "  Interface: #{item.name} (#{item.items.size} items)"
+          Log.info { "  Interface: #{item.name} (#{item.items.size} items)" }
         when Component::WIT::AST::World
-          puts "  World: #{item.name} (#{item.items.size} items)"
+          Log.info { "  World: #{item.name} (#{item.items.size} items)" }
         when Component::WIT::AST::UseStatement
-          puts "  Use: #{item.path}"
+          Log.info { "  Use: #{item.path}" }
         end
       end
 
@@ -234,61 +235,60 @@ module Awsm
         printer = Component::WIT::Printer.new
         output = printer.print(doc)
         File.write(output_file, output)
-        puts "\nWrote formatted WIT to: #{output_file}"
+        Log.info { "Wrote formatted WIT to: #{output_file}" }
       end
     end
 
     # Parse a component binary
     private def parse_component
       unless input_file = @input_file
-        STDERR.puts "Error: Input file required (use -i or --input)"
+        Log.error { "Input file required (use -i or --input)" }
         raise EarlyExit.new(1)
       end
 
       unless File.exists?(input_file)
-        STDERR.puts "Error: File not found: #{input_file}"
+        Log.error { "File not found: #{input_file}" }
         raise EarlyExit.new(1)
       end
 
-      puts "Parsing component binary: #{input_file}" if @verbose
+      Log.debug { "Parsing component binary: #{input_file}" }
 
       # Read and parse component
       bytes = File.read(input_file).to_slice
       parser = Component::Binary::Parser.new(bytes)
       component = parser.parse
 
-      puts "Successfully parsed component binary"
-      puts
+      Log.info { "Successfully parsed component binary" }
 
       # Print component structure
-      puts "Sections:"
-      puts "  Core Modules: #{component.core_modules.size}"
-      puts "  Core Instances: #{component.core_instances.size}"
-      puts "  Core Types: #{component.core_types.size}"
-      puts "  Components: #{component.components.size}"
-      puts "  Instances: #{component.instances.size}"
-      puts "  Aliases: #{component.aliases.size}"
-      puts "  Types: #{component.types.size}"
-      puts "  Canonicals: #{component.canonicals.size}"
-      puts "  Start: #{component.start ? "yes" : "no"}"
-      puts "  Imports: #{component.imports.size}"
-      puts "  Exports: #{component.exports.size}"
-      puts "  Values: #{component.values.size}"
+      Log.info { "Sections:" }
+      Log.info { "  Core Modules: #{component.core_modules.size}" }
+      Log.info { "  Core Instances: #{component.core_instances.size}" }
+      Log.info { "  Core Types: #{component.core_types.size}" }
+      Log.info { "  Components: #{component.components.size}" }
+      Log.info { "  Instances: #{component.instances.size}" }
+      Log.info { "  Aliases: #{component.aliases.size}" }
+      Log.info { "  Types: #{component.types.size}" }
+      Log.info { "  Canonicals: #{component.canonicals.size}" }
+      Log.info { "  Start: #{component.start ? "yes" : "no"}" }
+      Log.info { "  Imports: #{component.imports.size}" }
+      Log.info { "  Exports: #{component.exports.size}" }
+      Log.info { "  Values: #{component.values.size}" }
     end
 
     # Validate a component binary
     private def validate_component
       unless input_file = @input_file
-        STDERR.puts "Error: Input file required (use -i or --input)"
+        Log.error { "Input file required (use -i or --input)" }
         raise EarlyExit.new(1)
       end
 
       unless File.exists?(input_file)
-        STDERR.puts "Error: File not found: #{input_file}"
+        Log.error { "File not found: #{input_file}" }
         raise EarlyExit.new(1)
       end
 
-      puts "Validating component: #{input_file}" if @verbose
+      Log.debug { "Validating component: #{input_file}" }
 
       # Read and parse component
       bytes = File.read(input_file).to_slice
@@ -300,11 +300,11 @@ module Awsm
       valid = validator.validate
 
       if valid
-        puts "✓ Component is valid"
+        Log.info { "✓ Component is valid" }
       else
-        puts "✗ Component has validation errors:"
+        Log.error { "✗ Component has validation errors:" }
         validator.errors.each do |error|
-          puts "  - #{error}"
+          Log.error { "  - #{error}" }
         end
         raise EarlyExit.new(1)
       end
@@ -313,17 +313,16 @@ module Awsm
     # Inspect a component and show detailed structure
     private def inspect_component
       unless input_file = @input_file
-        STDERR.puts "Error: Input file required (use -i or --input)"
+        Log.error { "Input file required (use -i or --input)" }
         raise EarlyExit.new(1)
       end
 
       unless File.exists?(input_file)
-        STDERR.puts "Error: File not found: #{input_file}"
+        Log.error { "File not found: #{input_file}" }
         raise EarlyExit.new(1)
       end
 
-      puts "Inspecting component: #{input_file}"
-      puts
+      Log.info { "Inspecting component: #{input_file}" }
 
       # Read and parse component
       bytes = File.read(input_file).to_slice
@@ -331,64 +330,58 @@ module Awsm
       component = parser.parse
 
       # Show detailed information
-      puts "Component Structure:"
-      puts "=" * 50
-      puts
+      Log.info { "Component Structure:" }
+      Log.info { "=" * 50 }
 
       # Imports
       unless component.imports.empty?
-        puts "Imports (#{component.imports.size}):"
+        Log.info { "Imports (#{component.imports.size}):" }
         component.imports.each do |import|
-          puts "  - #{import.name}: #{import.descriptor.class.name.split("::").last}"
+          Log.info { "  - #{import.name}: #{import.descriptor.class.name.split("::").last}" }
         end
-        puts
       end
 
       # Exports
       unless component.exports.empty?
-        puts "Exports (#{component.exports.size}):"
+        Log.info { "Exports (#{component.exports.size}):" }
         component.exports.each do |export|
-          puts "  - #{export.name}: #{export.descriptor.class.name.split("::").last}"
+          Log.info { "  - #{export.name}: #{export.descriptor.class.name.split("::").last}" }
         end
-        puts
       end
 
       # Types
       unless component.types.empty?
-        puts "Types (#{component.types.size}):"
+        Log.info { "Types (#{component.types.size}):" }
         component.types.each_with_index do |type, index|
-          puts "  [#{index}] #{type.definition.class.name.split("::").last}"
+          Log.info { "  [#{index}] #{type.definition.class.name.split("::").last}" }
         end
-        puts
       end
 
       # Instances
       unless component.instances.empty?
-        puts "Instances (#{component.instances.size}):"
+        Log.info { "Instances (#{component.instances.size}):" }
         component.instances.each_with_index do |instance, index|
-          puts "  [#{index}] #{instance.instantiation.class.name.split("::").last}"
+          Log.info { "  [#{index}] #{instance.instantiation.class.name.split("::").last}" }
         end
-        puts
       end
 
       # Canonicals
       unless component.canonicals.empty?
-        puts "Canonical Functions (#{component.canonicals.size}):"
+        Log.info { "Canonical Functions (#{component.canonicals.size}):" }
         component.canonicals.each_with_index do |canonical, index|
-          puts "  [#{index}] #{canonical.definition.class.name.split("::").last}"
+          Log.info { "  [#{index}] #{canonical.definition.class.name.split("::").last}" }
         end
-        puts
       end
 
       # Validate
       validator = Component::Validator.new(component)
       valid = validator.validate
 
-      puts "Validation: #{valid ? "✓ Valid" : "✗ Invalid"}"
+      Log.info { "Validation: #{valid ? "✓ Valid" : "✗ Invalid"}" }
       unless valid
-        puts "Errors:"
+        Log.info { "Errors:" }
         validator.errors.each do |error|
-          puts "  - #{error}"
+          Log.info { "  - #{error}" }
         end
       end
     end
@@ -396,124 +389,124 @@ module Awsm
     # Compile command: Parse and re-encode a WASM module (validates roundtrip)
     private def compile_module
       unless input_file = @input_file
-        STDERR.puts "Error: Input file required (use -i or --input)"
+        Log.error { "Input file required (use -i or --input)" }
         raise EarlyExit.new(1)
       end
 
       unless File.exists?(input_file)
-        STDERR.puts "Error: File not found: #{input_file}"
+        Log.error { "File not found: #{input_file}" }
         raise EarlyExit.new(1)
       end
 
       # Default output to same name with _compiled suffix
       output_file = @output_file || input_file.sub(/\.wasm$/, "_compiled.wasm")
 
-      puts "Compiling: #{input_file}" if @verbose
+      Log.debug { "Compiling: #{input_file}" }
 
       # Read and parse
       original_bytes = File.read(input_file).to_slice
-      puts "  Parsing binary..." if @verbose
+      Log.debug { "  Parsing binary..." }
       module_ast = Binary::Parser.parse(original_bytes)
 
       # Re-encode
-      puts "  Re-encoding..." if @verbose
+      Log.debug { "  Re-encoding..." }
       encoded_bytes = Binary::Encoder.encode(module_ast)
 
       # Verify roundtrip
       if encoded_bytes == original_bytes
-        puts "✓ Roundtrip validation passed (byte-identical)" if @verbose
+        Log.debug { "✓ Roundtrip validation passed (byte-identical)" }
       else
-        puts "⚠ Warning: Re-encoded bytes differ from original" if @verbose
-        puts "  Original size: #{original_bytes.size} bytes" if @verbose
-        puts "  Encoded size:  #{encoded_bytes.size} bytes" if @verbose
+        Log.debug { "⚠ Warning: Re-encoded bytes differ from original" }
+        Log.debug { "  Original size: #{original_bytes.size} bytes" }
+        Log.debug { "  Encoded size:  #{encoded_bytes.size} bytes" }
       end
 
       # Write output
       File.write(output_file, encoded_bytes)
-      puts "Wrote: #{output_file}"
-      puts "  Size: #{encoded_bytes.size} bytes"
+      Log.info { "Wrote: #{output_file}" }
+      Log.info { "  Size: #{encoded_bytes.size} bytes" }
     end
 
     # Disassemble command: Convert WASM binary to WAT text
     private def disassemble_module
       unless input_file = @input_file
-        STDERR.puts "Error: Input file required (use -i or --input)"
+        Log.error { "Input file required (use -i or --input)" }
         raise EarlyExit.new(1)
       end
 
       unless File.exists?(input_file)
-        STDERR.puts "Error: File not found: #{input_file}"
+        Log.error { "File not found: #{input_file}" }
         raise EarlyExit.new(1)
       end
 
       # Default output to .wat extension
       output_file = @output_file || input_file.sub(/\.wasm$/, ".wat")
 
-      puts "Disassembling: #{input_file}" if @verbose
+      Log.debug { "Disassembling: #{input_file}" }
 
       # Read and parse binary
       bytes = File.read(input_file).to_slice
-      puts "  Parsing binary..." if @verbose
+      Log.debug { "  Parsing binary..." }
       module_ast = Binary::Parser.parse(bytes)
 
       # Print to WAT
-      puts "  Generating WAT..." if @verbose
+      Log.debug { "  Generating WAT..." }
       wat_text = Text::Printer.print(module_ast)
 
       # Write output
       File.write(output_file, wat_text)
-      puts "Wrote: #{output_file}"
-      puts "  Lines: #{wat_text.lines.size}"
+      Log.info { "Wrote: #{output_file}" }
+      Log.info { "  Lines: #{wat_text.lines.size}" }
     end
 
     # Assemble command: Convert WAT text to WASM binary
     private def assemble_module
       unless input_file = @input_file
-        STDERR.puts "Error: Input file required (use -i or --input)"
+        Log.error { "Input file required (use -i or --input)" }
         raise EarlyExit.new(1)
       end
 
       unless File.exists?(input_file)
-        STDERR.puts "Error: File not found: #{input_file}"
+        Log.error { "File not found: #{input_file}" }
         raise EarlyExit.new(1)
       end
 
       # Default output to .wasm extension
       output_file = @output_file || input_file.sub(/\.wat$/, ".wasm")
 
-      puts "Assembling: #{input_file}" if @verbose
+      Log.debug { "Assembling: #{input_file}" }
 
       # Read and parse WAT
       wat_text = File.read(input_file)
-      puts "  Parsing WAT..." if @verbose
+      Log.debug { "  Parsing WAT..." }
       module_ast = Text::Parser.parse(wat_text)
 
       # Encode to binary
-      puts "  Encoding binary..." if @verbose
+      Log.debug { "  Encoding binary..." }
       wasm_bytes = Binary::Encoder.encode(module_ast)
 
       # Write output
       File.write(output_file, wasm_bytes)
-      puts "Wrote: #{output_file}"
-      puts "  Size: #{wasm_bytes.size} bytes"
+      Log.info { "Wrote: #{output_file}" }
+      Log.info { "  Size: #{wasm_bytes.size} bytes" }
     end
 
     # Component-new command: Wrap a core WASM module in a component
     private def create_component
       unless input_file = @input_file
-        STDERR.puts "Error: Input file required (use -i or --input)"
+        Log.error { "Input file required (use -i or --input)" }
         raise EarlyExit.new(1)
       end
 
       unless File.exists?(input_file)
-        STDERR.puts "Error: File not found: #{input_file}"
+        Log.error { "File not found: #{input_file}" }
         raise EarlyExit.new(1)
       end
 
       # Default output to _component.wasm suffix
       output_file = @output_file || input_file.sub(/\.wasm$/, "_component.wasm")
 
-      puts "Creating component from: #{input_file}" if @verbose
+      Log.debug { "Creating component from: #{input_file}" }
 
       # Read the core module
       core_module_bytes = File.read(input_file).to_slice
@@ -526,42 +519,42 @@ module Awsm
       component.core_modules << core_module_bytes
 
       # Encode the component
-      puts "  Encoding component..." if @verbose
+      Log.debug { "  Encoding component..." }
       component_bytes = Component::Binary::Encoder.encode(component)
 
       # Write output
       File.write(output_file, component_bytes)
-      puts "Wrote: #{output_file}"
-      puts "  Size: #{component_bytes.size} bytes"
-      puts "  Core module size: #{core_module_bytes.size} bytes"
+      Log.info { "Wrote: #{output_file}" }
+      Log.info { "  Size: #{component_bytes.size} bytes" }
+      Log.info { "  Core module size: #{core_module_bytes.size} bytes" }
     end
 
     # Run a WASM module
     private def run_wasm : Int32
       unless input_file = @input_file
-        STDERR.puts "Error: Input file required (use -i or --input)"
+        Log.error { "Input file required (use -i or --input)" }
         return 1
       end
 
       unless File.exists?(input_file)
-        STDERR.puts "Error: File not found: #{input_file}"
+        Log.error { "File not found: #{input_file}" }
         return 1
       end
 
-      puts "Running WASM module: #{input_file}" if @verbose
+      Log.debug { "Running WASM module: #{input_file}" }
 
       # Read WASM file
       bytes = File.read(input_file).to_slice
 
       # Check magic number to determine if it's a core module or component
       if bytes.size < 4
-        STDERR.puts "Error: Invalid WASM file (too small)"
+        Log.error { "Invalid WASM file (too small)" }
         return 1
       end
 
       # Both core modules and components start with the WASM magic number
       unless bytes[0] == 0x00 && bytes[1] == 0x61 && bytes[2] == 0x73 && bytes[3] == 0x6D
-        STDERR.puts "Error: Invalid WASM magic number"
+        Log.error { "Invalid WASM magic number" }
         return 1
       end
 
@@ -578,10 +571,10 @@ module Awsm
       is_component = !is_core_v1 && bytes.size >= 5 && (bytes[4] == 0x01 || bytes[4] == 0x0d)
 
       if is_component
-        puts "Detected component format" if @verbose
+        Log.debug { "Detected component format" }
         return run_component(bytes)
       else
-        puts "Detected core module format" if @verbose
+        Log.debug { "Detected core module format" }
         return run_core_module(bytes)
       end
     end
@@ -595,16 +588,16 @@ module Awsm
         preopen_dirs: @preopen_dirs.empty? ? nil : @preopen_dirs
       )
 
-      puts "WASI context created with:" if @verbose
-      puts "  Args: #{@wasm_args.inspect}" if @verbose && !@wasm_args.empty?
-      puts "  Env vars: #{@env_vars.size}" if @verbose && !@env_vars.empty?
-      puts "  Preopens: #{@preopen_dirs.inspect}" if @verbose && !@preopen_dirs.empty?
+      Log.debug { "WASI context created with:" }
+      Log.debug { "  Args: #{@wasm_args.inspect}" } unless @wasm_args.empty?
+      Log.debug { "  Env vars: #{@env_vars.size}" } unless @env_vars.empty?
+      Log.debug { "  Preopens: #{@preopen_dirs.inspect}" } unless @preopen_dirs.empty?
 
       # Parse and execute core module
       begin
         ast_module = Binary::Parser.parse(bytes)
 
-        puts "Parsed core WASM module" if @verbose
+        Log.debug { "Parsed core WASM module" }
 
         # Create store and linker
         store = Runtime::Store.new
@@ -616,18 +609,18 @@ module Awsm
         # Instantiate module
         instance = linker.instantiate(store, ast_module)
 
-        puts "Module instantiated" if @verbose
+        Log.debug { "Module instantiated" }
 
         # Look for _start export (WASI entry point)
         begin
-          puts "Calling _start function" if @verbose
+          Log.debug { "Calling _start function" }
           instance.call("_start", [] of Runtime::Value)
-          puts "Execution completed successfully" if @verbose
+          Log.debug { "Execution completed successfully" }
           return 0
         rescue ex : KeyError
           # No _start, try main
           begin
-            puts "Calling main function" if @verbose
+            Log.debug { "Calling main function" }
             results = instance.call("main", [] of Runtime::Value)
             # If main returns an i32, use it as exit code
             if results.size > 0 && results[0].i32?
@@ -635,7 +628,7 @@ module Awsm
             end
             return 0
           rescue ex2 : KeyError
-            STDERR.puts "Error: No _start or main export found"
+            Log.error { "No _start or main export found" }
             return 1
           end
         end
@@ -643,8 +636,8 @@ module Awsm
         # WASI exit was called
         return ex.code
       rescue ex : Exception
-        STDERR.puts "Error executing WASM module: #{ex.message}"
-        STDERR.puts ex.backtrace.join("\n") if @verbose
+        Log.error { "Error executing WASM module: #{ex.message}" }
+        Log.debug { ex.backtrace.join("\n") }
         return 1
       end
     end
@@ -672,28 +665,28 @@ module Awsm
         .inherit_stdio
         .build
 
-      puts "WASI Preview 2 context created" if @verbose
-      puts "  Args: #{@wasm_args.inspect}" if @verbose && !@wasm_args.empty?
-      puts "  Env vars: #{@env_vars.size}" if @verbose && !@env_vars.empty?
+      Log.debug { "WASI Preview 2 context created" }
+      Log.debug { "  Args: #{@wasm_args.inspect}" } unless @wasm_args.empty?
+      Log.debug { "  Env vars: #{@env_vars.size}" } unless @env_vars.empty?
 
       begin
         # Parse component
         component = Component::Binary::Parser.new(bytes).parse
-        puts "Parsed component with #{component.core_modules.size} core module(s)" if @verbose
+        Log.debug { "Parsed component with #{component.core_modules.size} core module(s)" }
 
         # Extract and run the first core module
         # For simple components, this is just a wrapped core module
         if component.core_modules.empty?
-          STDERR.puts "Error: Component has no core modules to execute"
+          Log.error { "Component has no core modules to execute" }
           return 1
         end
 
         core_module_bytes = component.core_modules[0]
-        puts "Extracted core module (#{core_module_bytes.size} bytes)" if @verbose
+        Log.debug { "Extracted core module (#{core_module_bytes.size} bytes)" }
 
         # Parse the core module
         mod = Binary::Parser.parse(core_module_bytes)
-        puts "Parsed core module" if @verbose
+        Log.debug { "Parsed core module" }
 
         # Create a store and linker
         store = Runtime::Store.new
@@ -708,34 +701,34 @@ module Awsm
 
         if has_preview1_imports
           # Use Preview 1 bindings (backward compatibility)
-          puts "Using WASI Preview 1 bindings for core module" if @verbose
+          Log.debug { "Using WASI Preview 1 bindings for core module" }
           wasi_p1 = WASI::Context.new(@wasm_args, @env_vars, @preopen_dirs)
           setup_wasi_imports(linker, wasi_p1, store)
         else
           # Bind Preview 2 interfaces as host functions
-          puts "Using WASI Preview 2 bindings for core module" if @verbose
+          Log.debug { "Using WASI Preview 2 bindings for core module" }
           setup_preview2_imports(linker, store, wasi)
         end
 
         # Instantiate the module
         instance = linker.instantiate(store, mod)
-        puts "Module instantiated" if @verbose
+        Log.debug { "Module instantiated" }
 
         # Find and call the entry point
         # Try _start first (WASI), then main, then run
         begin
-          puts "Calling _start function" if @verbose
+          Log.debug { "Calling _start function" }
           instance.call("_start", [] of Runtime::Value)
         rescue
           begin
-            puts "Calling main function" if @verbose
+            Log.debug { "Calling main function" }
             instance.call("main", [] of Runtime::Value)
           rescue
             begin
-              puts "Calling run function" if @verbose
+              Log.debug { "Calling run function" }
               instance.call("run", [] of Runtime::Value)
             rescue ex
-              STDERR.puts "Error: No entry point found (_start, main, or run)"
+              Log.error { "No entry point found (_start, main, or run)" }
               return 1
             end
           end
@@ -746,8 +739,8 @@ module Awsm
         # WASI exit was called (Preview 2 uses Preview 1's exception for now)
         return ex.code
       rescue ex : Exception
-        STDERR.puts "Error executing component: #{ex.message}"
-        STDERR.puts ex.backtrace.join("\n") if @verbose
+        Log.error { "Error executing component: #{ex.message}" }
+        Log.debug { ex.backtrace.join("\n") }
         return 1
       end
     end
