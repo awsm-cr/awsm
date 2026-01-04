@@ -104,6 +104,9 @@ module Awsm::Binary
         AST::RefNullInstruction.new(ref_type)
       when 0xD1 then AST::SimpleInstruction.new(AST::Opcode::RefIsNull)
       when 0xD2 then AST::RefFuncInstruction.new(reader.read_u32)
+        # FC-prefixed instructions (bulk memory and table operations)
+      when 0xFC
+        parse_fc_instruction(reader)
       else
         raise UnknownOpcode.new(opcode_byte)
       end
@@ -187,6 +190,76 @@ module Awsm::Binary
       offset = reader.read_u32
       memarg = AST::MemArg.new(align, offset)
       AST::MemoryInstruction.new(opcode, memarg)
+    end
+
+    # Parse FC-prefixed instruction (bulk memory and table operations)
+    private def parse_fc_instruction(reader : Reader) : AST::Instruction
+      fc_opcode_byte = reader.read_u32.to_u8
+      fc_opcode = AST::FcOpcode.new(fc_opcode_byte)
+
+      case fc_opcode
+      # Saturating truncate operations (simple, no immediates)
+      when .i32_trunc_sat_f32_s?, .i32_trunc_sat_f32_u?,
+           .i32_trunc_sat_f64_s?, .i32_trunc_sat_f64_u?,
+           .i64_trunc_sat_f32_s?, .i64_trunc_sat_f32_u?,
+           .i64_trunc_sat_f64_s?, .i64_trunc_sat_f64_u?
+        AST::FcInstruction.new(fc_opcode)
+        # memory.init data_idx mem_idx
+      when .memory_init?
+        data_idx = reader.read_u32
+        mem_idx = reader.read_u32
+        AST::MemoryInitInstruction.new(data_idx, mem_idx)
+
+        # data.drop data_idx
+      when .data_drop?
+        data_idx = reader.read_u32
+        AST::DataDropInstruction.new(data_idx)
+
+        # memory.copy dest_mem src_mem
+      when .memory_copy?
+        dest_mem = reader.read_u32
+        src_mem = reader.read_u32
+        AST::MemoryCopyInstruction.new(dest_mem, src_mem)
+
+        # memory.fill mem_idx
+      when .memory_fill?
+        mem_idx = reader.read_u32
+        AST::MemoryFillInstruction.new(mem_idx)
+
+        # table.init elem_idx table_idx
+      when .table_init?
+        elem_idx = reader.read_u32
+        table_idx = reader.read_u32
+        AST::TableInitInstruction.new(elem_idx, table_idx)
+
+        # elem.drop elem_idx
+      when .elem_drop?
+        elem_idx = reader.read_u32
+        AST::ElemDropInstruction.new(elem_idx)
+
+        # table.copy dest_table src_table
+      when .table_copy?
+        dest_table = reader.read_u32
+        src_table = reader.read_u32
+        AST::TableCopyInstruction.new(dest_table, src_table)
+
+        # table.grow table_idx
+      when .table_grow?
+        table_idx = reader.read_u32
+        AST::TableGrowInstruction.new(table_idx)
+
+        # table.size table_idx
+      when .table_size?
+        table_idx = reader.read_u32
+        AST::TableSizeInstruction.new(table_idx)
+
+        # table.fill table_idx
+      when .table_fill?
+        table_idx = reader.read_u32
+        AST::TableFillInstruction.new(table_idx)
+      else
+        raise "Unknown FC opcode: 0x#{fc_opcode_byte.to_s(16)}"
+      end
     end
   end
 end

@@ -28,8 +28,8 @@ require "./wasi/preview2/context"
 module Awsm::WASI
   # WASI version
   enum Version
-    Preview1  # wasi_snapshot_preview1 - function-level imports
-    Preview2  # WASI 0.2.0 - component model interfaces
+    Preview1 # wasi_snapshot_preview1 - function-level imports
+    Preview2 # WASI 0.2.0 - component model interfaces
   end
 
   # Re-export Preview1 types as WASI types for backward compatibility

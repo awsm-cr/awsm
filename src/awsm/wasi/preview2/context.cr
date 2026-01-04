@@ -35,7 +35,7 @@ module Awsm::WASI::Preview2
       stdout : ::IO = STDOUT,
       stderr : ::IO = STDERR,
       @initial_cwd : String? = nil,
-      vfs : VFS::FileSystem? = nil
+      vfs : VFS::FileSystem? = nil,
     )
       # Initialize VFS (default to local filesystem)
       @vfs = vfs || VFS.local

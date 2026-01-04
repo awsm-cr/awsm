@@ -111,6 +111,8 @@ module Awsm::Runtime
     @tables : Array(TableInstance)
     @memories : Array(Memory)
     @globals : Array(GlobalInstance)
+    @data_segments : Array(Bytes?)          # Data segments (nil if dropped)
+    @elem_segments : Array(Array(UInt32?)?) # Element segments (nil if dropped)
 
     {% if flag?(:mt) %}
       @mutex : Mutex = Mutex.new
@@ -130,6 +132,8 @@ module Awsm::Runtime
       @tables = [] of TableInstance
       @memories = [] of Memory
       @globals = [] of GlobalInstance
+      @data_segments = [] of Bytes?
+      @elem_segments = [] of Array(UInt32?)?
     end
 
     # Type management
@@ -225,6 +229,58 @@ module Awsm::Runtime
 
     def global_count : UInt32
       with_lock { @globals.size.to_u32 }
+    end
+
+    # Data segment management
+    def add_data_segment(data : Bytes) : UInt32
+      with_lock do
+        @data_segments << data
+        (@data_segments.size - 1).to_u32
+      end
+    end
+
+    def data_segment(index : UInt32) : Bytes?
+      with_lock do
+        raise "Invalid data segment index: #{index}" if index >= @data_segments.size
+        @data_segments[index]
+      end
+    end
+
+    def drop_data_segment(index : UInt32) : Nil
+      with_lock do
+        raise "Invalid data segment index: #{index}" if index >= @data_segments.size
+        @data_segments[index] = nil
+      end
+    end
+
+    def data_segment_count : UInt32
+      with_lock { @data_segments.size.to_u32 }
+    end
+
+    # Element segment management
+    def add_elem_segment(elems : Array(UInt32?)) : UInt32
+      with_lock do
+        @elem_segments << elems
+        (@elem_segments.size - 1).to_u32
+      end
+    end
+
+    def elem_segment(index : UInt32) : Array(UInt32?)?
+      with_lock do
+        raise "Invalid element segment index: #{index}" if index >= @elem_segments.size
+        @elem_segments[index]
+      end
+    end
+
+    def drop_elem_segment(index : UInt32) : Nil
+      with_lock do
+        raise "Invalid element segment index: #{index}" if index >= @elem_segments.size
+        @elem_segments[index] = nil
+      end
+    end
+
+    def elem_segment_count : UInt32
+      with_lock { @elem_segments.size.to_u32 }
     end
   end
 end

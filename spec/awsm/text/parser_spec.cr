@@ -262,7 +262,7 @@ describe "Awsm::Text::Parser" do
       func1.body[0].should be_a(Awsm::AST::CallInstruction)
 
       call = func1.body[0].as(Awsm::AST::CallInstruction)
-      call.func_idx.should eq(0)  # $helper is function 0
+      call.func_idx.should eq(0) # $helper is function 0
     end
 
     it "parses memory instructions" do
@@ -309,10 +309,10 @@ describe "Awsm::Text::Parser" do
       f64_nan.value.nan?.should be_true
 
       f32_inf = func.body[2].as(Awsm::AST::F32ConstInstruction)
-      f32_inf.value.infinite?.should eq(1)  # Returns 1 for positive infinity
+      f32_inf.value.infinite?.should eq(1) # Returns 1 for positive infinity
 
       f64_ninf = func.body[3].as(Awsm::AST::F64ConstInstruction)
-      f64_ninf.value.infinite?.should eq(-1)  # Returns -1 for negative infinity
+      f64_ninf.value.infinite?.should eq(-1) # Returns -1 for negative infinity
     end
   end
 

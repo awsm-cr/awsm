@@ -5,16 +5,24 @@ module Awsm::Runtime
     getter store : Store
     getter operand_stack : OperandStack
     getter control_stack : ControlStack
+    getter instruction_count : UInt64 # Number of instructions executed
+    getter limits : ExecutionLimits   # Execution limits
     @locals : Array(Value)
     @pc : Int32            # Program counter
     @branch_depth : Int32? # Track pending branches (nil = no branch, N = branch to depth N)
 
-    def initialize(@store : Store)
+    def initialize(@store : Store, @limits : ExecutionLimits = ExecutionLimits.unlimited)
       @operand_stack = OperandStack.new
       @control_stack = ControlStack.new
       @locals = [] of Value
       @pc = 0
       @branch_depth = nil
+      @instruction_count = 0_u64
+    end
+
+    # Reset instruction counter
+    def reset_instruction_count : Nil
+      @instruction_count = 0_u64
     end
 
     # Execute a function call
@@ -50,6 +58,13 @@ module Awsm::Runtime
 
     # Execute a WASM function
     def execute_function(func : Store::WasmFunction, args : Array(Value)) : Array(Value)
+      # Check call depth limit
+      if max_depth = @limits.max_call_depth
+        if @control_stack.size >= max_depth
+          raise CallStackLimitExceeded.new(max_depth)
+        end
+      end
+
       # Initialize locals with parameters and local variables
       @locals = args.dup
 
@@ -105,6 +120,14 @@ module Awsm::Runtime
 
     # Execute a single instruction
     private def execute_instruction(instr : AST::Instruction) : Nil
+      # Increment instruction counter and check gas limit
+      @instruction_count += 1
+      if max_instr = @limits.max_instructions
+        if @instruction_count > max_instr
+          raise GasExhausted.new(max_instr)
+        end
+      end
+
       case instr
       when AST::SimpleInstruction
         execute_simple(instr)
@@ -140,6 +163,28 @@ module Awsm::Runtime
         execute_ref_func(instr)
       when AST::TableInstruction
         execute_table(instr)
+      when AST::FcInstruction
+        execute_fc(instr)
+      when AST::MemoryInitInstruction
+        execute_memory_init(instr)
+      when AST::DataDropInstruction
+        execute_data_drop(instr)
+      when AST::MemoryCopyInstruction
+        execute_memory_copy(instr)
+      when AST::MemoryFillInstruction
+        execute_memory_fill(instr)
+      when AST::TableInitInstruction
+        execute_table_init(instr)
+      when AST::ElemDropInstruction
+        execute_elem_drop(instr)
+      when AST::TableCopyInstruction
+        execute_table_copy(instr)
+      when AST::TableGrowInstruction
+        execute_table_grow_instr(instr)
+      when AST::TableSizeInstruction
+        execute_table_size_instr(instr)
+      when AST::TableFillInstruction
+        execute_table_fill_instr(instr)
       else
         raise "Unimplemented instruction: #{instr.class}"
       end
@@ -1108,7 +1153,7 @@ module Awsm::Runtime
     end
 
     # Execute memory.size and memory.grow
-    private def execute_memory_size_grow(instr : AST::MemorySizeGrowInstruction) : Nil
+    def execute_memory_size_grow(instr : AST::MemorySizeGrowInstruction) : Nil
       memory = @store.memory(instr.mem_idx)
 
       case instr.opcode
@@ -1116,6 +1161,17 @@ module Awsm::Runtime
         @operand_stack.push(Value.i32(memory.size.to_i32))
       when .memory_grow?
         delta = @operand_stack.pop_i32.to_u32
+        new_size = memory.size + delta
+
+        # Check memory limit
+        if max_pages = @limits.max_memory_pages
+          if new_size > max_pages
+            # Return -1 to indicate failure (as per WASM spec)
+            @operand_stack.push(Value.i32(-1))
+            return
+          end
+        end
+
         old_size = memory.grow(delta)
         @operand_stack.push(Value.i32(old_size))
       else
@@ -1168,6 +1224,243 @@ module Awsm::Runtime
         table.set(index, func_idx)
       else
         raise "Unknown table opcode: #{instr.opcode}"
+      end
+    end
+
+    # Execute FC-prefixed instruction (saturating truncate operations)
+    def execute_fc(instr : AST::FcInstruction) : Nil
+      case instr.fc_opcode
+      when .i32_trunc_sat_f32_s?
+        val = @operand_stack.pop_f32
+        result = val.nan? ? 0 : val.trunc.clamp(Int32::MIN, Int32::MAX).to_i32
+        @operand_stack.push(Value.i32(result))
+      when .i32_trunc_sat_f32_u?
+        val = @operand_stack.pop_f32
+        result = val.nan? || val < 0 ? 0_u32 : val.trunc.clamp(0, UInt32::MAX).to_u32
+        @operand_stack.push(Value.i32(result.to_i32))
+      when .i32_trunc_sat_f64_s?
+        val = @operand_stack.pop_f64
+        result = val.nan? ? 0 : val.trunc.clamp(Int32::MIN, Int32::MAX).to_i32
+        @operand_stack.push(Value.i32(result))
+      when .i32_trunc_sat_f64_u?
+        val = @operand_stack.pop_f64
+        result = val.nan? || val < 0 ? 0_u32 : val.trunc.clamp(0, UInt32::MAX).to_u32
+        @operand_stack.push(Value.i32(result.to_i32))
+      when .i64_trunc_sat_f32_s?
+        val = @operand_stack.pop_f32
+        result = val.nan? ? 0_i64 : val.trunc.clamp(Int64::MIN, Int64::MAX).to_i64
+        @operand_stack.push(Value.i64(result))
+      when .i64_trunc_sat_f32_u?
+        val = @operand_stack.pop_f32
+        result = val.nan? || val < 0 ? 0_u64 : val.trunc.clamp(0, UInt64::MAX).to_u64
+        @operand_stack.push(Value.i64(result.to_i64))
+      when .i64_trunc_sat_f64_s?
+        val = @operand_stack.pop_f64
+        result = val.nan? ? 0_i64 : val.trunc.clamp(Int64::MIN, Int64::MAX).to_i64
+        @operand_stack.push(Value.i64(result))
+      when .i64_trunc_sat_f64_u?
+        val = @operand_stack.pop_f64
+        result = val.nan? || val < 0 ? 0_u64 : val.trunc.clamp(0, UInt64::MAX).to_u64
+        @operand_stack.push(Value.i64(result.to_i64))
+      else
+        raise "Unimplemented FC opcode: #{instr.fc_opcode}"
+      end
+    end
+
+    # Execute memory.init instruction
+    def execute_memory_init(instr : AST::MemoryInitInstruction) : Nil
+      n = @operand_stack.pop_i32.to_u32
+      s = @operand_stack.pop_i32.to_u32
+      d = @operand_stack.pop_i32.to_u32
+
+      memory = @store.memory(instr.mem_idx)
+      data_segment = @store.data_segment(instr.data_idx)
+
+      raise "Data segment has been dropped" if data_segment.nil?
+
+      # Check bounds
+      if s + n > data_segment.size || d + n > memory.byte_size
+        raise MemoryAccessOutOfBounds.new(d, n, memory.byte_size.to_u32)
+      end
+
+      # Copy from data segment to memory
+      n.times do |i|
+        memory.write_byte(d + i, data_segment[s + i])
+      end
+    end
+
+    # Execute data.drop instruction
+    def execute_data_drop(instr : AST::DataDropInstruction) : Nil
+      @store.drop_data_segment(instr.data_idx)
+    end
+
+    # Execute memory.copy instruction
+    def execute_memory_copy(instr : AST::MemoryCopyInstruction) : Nil
+      n = @operand_stack.pop_i32.to_u32
+      s = @operand_stack.pop_i32.to_u32
+      d = @operand_stack.pop_i32.to_u32
+
+      src_memory = @store.memory(instr.src_mem)
+      dest_memory = @store.memory(instr.dest_mem)
+
+      # Check bounds
+      if s + n > src_memory.byte_size || d + n > dest_memory.byte_size
+        raise MemoryAccessOutOfBounds.new(d, n, dest_memory.byte_size.to_u32)
+      end
+
+      # Handle overlapping regions correctly
+      if d <= s
+        # Copy forward
+        n.times do |i|
+          byte = src_memory.read_byte(s + i)
+          dest_memory.write_byte(d + i, byte)
+        end
+      else
+        # Copy backward to handle overlap
+        n.times do |i|
+          offset = n - 1 - i
+          byte = src_memory.read_byte(s + offset)
+          dest_memory.write_byte(d + offset, byte)
+        end
+      end
+    end
+
+    # Execute memory.fill instruction
+    def execute_memory_fill(instr : AST::MemoryFillInstruction) : Nil
+      n = @operand_stack.pop_i32.to_u32
+      val = @operand_stack.pop_i32.to_u8
+      d = @operand_stack.pop_i32.to_u32
+
+      memory = @store.memory(instr.mem_idx)
+
+      # Check bounds
+      if d + n > memory.byte_size
+        raise MemoryAccessOutOfBounds.new(d, n, memory.byte_size.to_u32)
+      end
+
+      # Fill memory
+      n.times do |i|
+        memory.write_byte(d + i, val)
+      end
+    end
+
+    # Execute table.init instruction
+    def execute_table_init(instr : AST::TableInitInstruction) : Nil
+      n = @operand_stack.pop_i32.to_u32
+      s = @operand_stack.pop_i32.to_u32
+      d = @operand_stack.pop_i32.to_u32
+
+      table = @store.table(instr.table_idx)
+      elem_segment = @store.elem_segment(instr.elem_idx)
+
+      raise "Element segment has been dropped" if elem_segment.nil?
+
+      # Check bounds
+      if s + n > elem_segment.size || d + n > table.size
+        raise "Out of bounds table access"
+      end
+
+      # Copy from element segment to table
+      n.times do |i|
+        table.set(d + i, elem_segment[s + i])
+      end
+    end
+
+    # Execute elem.drop instruction
+    def execute_elem_drop(instr : AST::ElemDropInstruction) : Nil
+      @store.drop_elem_segment(instr.elem_idx)
+    end
+
+    # Execute table.copy instruction
+    def execute_table_copy(instr : AST::TableCopyInstruction) : Nil
+      n = @operand_stack.pop_i32.to_u32
+      s = @operand_stack.pop_i32.to_u32
+      d = @operand_stack.pop_i32.to_u32
+
+      src_table = @store.table(instr.src_table)
+      dest_table = @store.table(instr.dest_table)
+
+      # Check bounds
+      if s + n > src_table.size || d + n > dest_table.size
+        raise "Out of bounds table access"
+      end
+
+      # Handle overlapping regions correctly (when same table)
+      if instr.src_table == instr.dest_table && d <= s
+        # Copy forward
+        n.times do |i|
+          val = src_table.get(s + i)
+          dest_table.set(d + i, val)
+        end
+      else
+        # Copy backward to handle overlap
+        n.times do |i|
+          offset = n - 1 - i
+          val = src_table.get(s + offset)
+          dest_table.set(d + offset, val)
+        end
+      end
+    end
+
+    # Execute table.grow instruction
+    def execute_table_grow_instr(instr : AST::TableGrowInstruction) : Nil
+      delta = @operand_stack.pop_i32.to_u32
+      val = @operand_stack.pop
+
+      table = @store.table(instr.table_idx)
+      new_size = table.size + delta
+
+      # Check table size limit
+      if max_elements = @limits.max_table_elements
+        if new_size > max_elements
+          # Return -1 to indicate failure (as per WASM spec)
+          @operand_stack.push(Value.i32(-1))
+          return
+        end
+      end
+
+      # Extract nullable func index from value
+      init_val = case val.kind
+                 when .func_ref?
+                   val.as_func_ref
+                 else
+                   raise TypeMismatch.new("funcref", val.kind.to_s)
+                 end
+
+      result = table.grow(delta, init_val)
+      @operand_stack.push(Value.i32(result))
+    end
+
+    # Execute table.size instruction
+    def execute_table_size_instr(instr : AST::TableSizeInstruction) : Nil
+      table = @store.table(instr.table_idx)
+      @operand_stack.push(Value.i32(table.size.to_i32))
+    end
+
+    # Execute table.fill instruction
+    def execute_table_fill_instr(instr : AST::TableFillInstruction) : Nil
+      n = @operand_stack.pop_i32.to_u32
+      val = @operand_stack.pop
+      i = @operand_stack.pop_i32.to_u32
+
+      table = @store.table(instr.table_idx)
+
+      # Extract nullable func index from value
+      fill_val = case val.kind
+                 when .func_ref?
+                   val.as_func_ref
+                 else
+                   raise TypeMismatch.new("funcref", val.kind.to_s)
+                 end
+
+      # Check bounds
+      if i + n > table.size
+        raise "Out of bounds table access"
+      end
+
+      # Fill table
+      n.times do |idx|
+        table.set(i + idx, fill_val)
       end
     end
 

@@ -742,7 +742,6 @@ module Awsm
         end
 
         return 0
-
       rescue ex : WASI::Preview1::CLI::ExitException
         # WASI exit was called (Preview 2 uses Preview 1's exception for now)
         return ex.code

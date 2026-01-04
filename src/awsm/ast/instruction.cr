@@ -220,8 +220,89 @@ module Awsm::AST
 
     # Multi-byte opcodes (prefix 0xFC)
     # These will be handled specially in the parser
+  end
 
-    # Convert opcode to WAT text format name
+  # Extended opcodes with 0xFC prefix (bulk memory and table operations)
+  enum FcOpcode : UInt8
+    # Saturating truncate operations
+    I32TruncSatF32S = 0x00
+    I32TruncSatF32U = 0x01
+    I32TruncSatF64S = 0x02
+    I32TruncSatF64U = 0x03
+    I64TruncSatF32S = 0x04
+    I64TruncSatF32U = 0x05
+    I64TruncSatF64S = 0x06
+    I64TruncSatF64U = 0x07
+
+    # Bulk memory operations
+    MemoryInit = 0x08
+    DataDrop   = 0x09
+    MemoryCopy = 0x0A
+    MemoryFill = 0x0B
+
+    # Table operations
+    TableInit = 0x0C
+    ElemDrop  = 0x0D
+    TableCopy = 0x0E
+    TableGrow = 0x0F
+    TableSize = 0x10
+    TableFill = 0x11
+
+    # Convert FC opcode to WAT text format name
+    def to_name : String
+      case self
+      when .i32_trunc_sat_f32_s? then "i32.trunc_sat_f32_s"
+      when .i32_trunc_sat_f32_u? then "i32.trunc_sat_f32_u"
+      when .i32_trunc_sat_f64_s? then "i32.trunc_sat_f64_s"
+      when .i32_trunc_sat_f64_u? then "i32.trunc_sat_f64_u"
+      when .i64_trunc_sat_f32_s? then "i64.trunc_sat_f32_s"
+      when .i64_trunc_sat_f32_u? then "i64.trunc_sat_f32_u"
+      when .i64_trunc_sat_f64_s? then "i64.trunc_sat_f64_s"
+      when .i64_trunc_sat_f64_u? then "i64.trunc_sat_f64_u"
+      when .memory_init?         then "memory.init"
+      when .data_drop?           then "data.drop"
+      when .memory_copy?         then "memory.copy"
+      when .memory_fill?         then "memory.fill"
+      when .table_init?          then "table.init"
+      when .elem_drop?           then "elem.drop"
+      when .table_copy?          then "table.copy"
+      when .table_grow?          then "table.grow"
+      when .table_size?          then "table.size"
+      when .table_fill?          then "table.fill"
+      else
+        raise "Unknown FC opcode: #{self}"
+      end
+    end
+
+    # Parse WAT text format name to FC opcode
+    def self.from_name(name : String) : FcOpcode?
+      case name
+      when "i32.trunc_sat_f32_s" then I32TruncSatF32S
+      when "i32.trunc_sat_f32_u" then I32TruncSatF32U
+      when "i32.trunc_sat_f64_s" then I32TruncSatF64S
+      when "i32.trunc_sat_f64_u" then I32TruncSatF64U
+      when "i64.trunc_sat_f32_s" then I64TruncSatF32S
+      when "i64.trunc_sat_f32_u" then I64TruncSatF32U
+      when "i64.trunc_sat_f64_s" then I64TruncSatF64S
+      when "i64.trunc_sat_f64_u" then I64TruncSatF64U
+      when "memory.init"         then MemoryInit
+      when "data.drop"           then DataDrop
+      when "memory.copy"         then MemoryCopy
+      when "memory.fill"         then MemoryFill
+      when "table.init"          then TableInit
+      when "elem.drop"           then ElemDrop
+      when "table.copy"          then TableCopy
+      when "table.grow"          then TableGrow
+      when "table.size"          then TableSize
+      when "table.fill"          then TableFill
+      else
+        nil
+      end
+    end
+  end
+
+  enum Opcode
+    # This reopens the Opcode enum to add the to_name method
     def to_name : String
       case self
       # Control instructions
@@ -840,6 +921,110 @@ module Awsm::AST
 
     def initialize(@func_idx)
       super(Opcode::RefFunc)
+    end
+  end
+
+  # FC-prefixed instructions (bulk memory and table operations)
+  class FcInstruction < Instruction
+    getter fc_opcode : FcOpcode
+
+    def initialize(@fc_opcode)
+      # Use a placeholder base opcode - FC instructions don't have single-byte opcodes
+      super(Opcode::Nop)
+    end
+  end
+
+  # memory.init instruction
+  class MemoryInitInstruction < Instruction
+    getter data_idx : UInt32
+    getter mem_idx : UInt32
+
+    def initialize(@data_idx, @mem_idx = 0_u32)
+      super(Opcode::Nop)
+    end
+  end
+
+  # data.drop instruction
+  class DataDropInstruction < Instruction
+    getter data_idx : UInt32
+
+    def initialize(@data_idx)
+      super(Opcode::Nop)
+    end
+  end
+
+  # memory.copy instruction
+  class MemoryCopyInstruction < Instruction
+    getter dest_mem : UInt32
+    getter src_mem : UInt32
+
+    def initialize(@dest_mem = 0_u32, @src_mem = 0_u32)
+      super(Opcode::Nop)
+    end
+  end
+
+  # memory.fill instruction
+  class MemoryFillInstruction < Instruction
+    getter mem_idx : UInt32
+
+    def initialize(@mem_idx = 0_u32)
+      super(Opcode::Nop)
+    end
+  end
+
+  # table.init instruction
+  class TableInitInstruction < Instruction
+    getter elem_idx : UInt32
+    getter table_idx : UInt32
+
+    def initialize(@elem_idx, @table_idx = 0_u32)
+      super(Opcode::Nop)
+    end
+  end
+
+  # elem.drop instruction
+  class ElemDropInstruction < Instruction
+    getter elem_idx : UInt32
+
+    def initialize(@elem_idx)
+      super(Opcode::Nop)
+    end
+  end
+
+  # table.copy instruction
+  class TableCopyInstruction < Instruction
+    getter dest_table : UInt32
+    getter src_table : UInt32
+
+    def initialize(@dest_table = 0_u32, @src_table = 0_u32)
+      super(Opcode::Nop)
+    end
+  end
+
+  # table.grow instruction
+  class TableGrowInstruction < Instruction
+    getter table_idx : UInt32
+
+    def initialize(@table_idx = 0_u32)
+      super(Opcode::Nop)
+    end
+  end
+
+  # table.size instruction
+  class TableSizeInstruction < Instruction
+    getter table_idx : UInt32
+
+    def initialize(@table_idx = 0_u32)
+      super(Opcode::Nop)
+    end
+  end
+
+  # table.fill instruction
+  class TableFillInstruction < Instruction
+    getter table_idx : UInt32
+
+    def initialize(@table_idx = 0_u32)
+      super(Opcode::Nop)
     end
   end
 

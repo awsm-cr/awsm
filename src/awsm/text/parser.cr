@@ -146,44 +146,40 @@ module Awsm::Text
         end
 
         type_idx = if current_is_lparen?
-          peek = @lexer.peek_token
-          if peek.type.keyword? && peek.value == "type"
-            expect_lparen
-            expect_keyword("type")
-            idx = parse_u32
-            expect_rparen
-            idx
-          else
-            # Inline type definition - need to find or create type
-            func_type = parse_func_type
-            find_or_add_type(mod, func_type)
-          end
-        else
-          0_u32
-        end
+                     peek = @lexer.peek_token
+                     if peek.type.keyword? && peek.value == "type"
+                       expect_lparen
+                       expect_keyword("type")
+                       idx = parse_u32
+                       expect_rparen
+                       idx
+                     else
+                       # Inline type definition - need to find or create type
+                       func_type = parse_func_type
+                       find_or_add_type(mod, func_type)
+                     end
+                   else
+                     0_u32
+                   end
 
         descriptor = AST::Import::FunctionImport.new(type_idx)
         import = AST::Import.new(module_name, import_name, AST::Import::ImportKind::Function, descriptor)
         mod.imports << import
-
       when "table"
         table_type = parse_table_type
         descriptor = AST::Import::TableImport.new(table_type)
         import = AST::Import.new(module_name, import_name, AST::Import::ImportKind::Table, descriptor)
         mod.imports << import
-
       when "memory"
         mem_type = parse_mem_type
         descriptor = AST::Import::MemoryImport.new(mem_type)
         import = AST::Import.new(module_name, import_name, AST::Import::ImportKind::Memory, descriptor)
         mod.imports << import
-
       when "global"
         global_type = parse_global_type
         descriptor = AST::Import::GlobalImport.new(global_type)
         import = AST::Import.new(module_name, import_name, AST::Import::ImportKind::Global, descriptor)
         mod.imports << import
-
       else
         raise "Unknown import kind: #{kind_keyword}"
       end
@@ -345,7 +341,7 @@ module Awsm::Text
              when "table"  then ExternalKind::Table
              when "memory" then ExternalKind::Memory
              when "global" then ExternalKind::Global
-             else raise "Unknown export kind: #{kind_keyword}"
+             else               raise "Unknown export kind: #{kind_keyword}"
              end
 
       index = parse_index(kind)
@@ -406,7 +402,7 @@ module Awsm::Text
         AST::Element::Mode::Active,
         table_idx,
         offset,
-        ValueType::FuncRef,  # Element type for function references
+        ValueType::FuncRef, # Element type for function references
         init
       )
       mod.elements << elem
@@ -443,7 +439,7 @@ module Awsm::Text
 
       data = AST::Data.new(
         AST::Data::Mode::Active,
-        0_u32,  # Default memory index
+        0_u32, # Default memory index
         offset,
         data_bytes
       )
@@ -496,17 +492,13 @@ module Awsm::Text
            .i32_extend8_s?, .i32_extend16_s?, .i64_extend8_s?, .i64_extend16_s?, .i64_extend32_s?,
            .ref_is_null?
         AST::SimpleInstruction.new(opcode)
-
       when .block?, .loop?
         parse_block_instruction(opcode)
-
       when .if?
         parse_if_instruction
-
       when .br?, .br_if?
         label_idx = parse_label_index
         AST::BrInstruction.new(opcode, label_idx)
-
       when .br_table?
         labels = [] of UInt32
         while !current_is_integer? && !current_is_identifier?
@@ -514,30 +506,24 @@ module Awsm::Text
         end
         default_label = parse_label_index
         AST::BrTableInstruction.new(labels, default_label)
-
       when .call?
         func_idx = parse_func_index
         AST::CallInstruction.new(func_idx)
-
       when .call_indirect?
         expect_lparen
         expect_keyword("type")
         type_idx = parse_u32
         expect_rparen
         AST::CallIndirectInstruction.new(type_idx, 0_u32)
-
       when .local_get?, .local_set?, .local_tee?
         local_idx = parse_local_index
         AST::VarInstruction.new(opcode, local_idx)
-
       when .global_get?, .global_set?
         global_idx = parse_global_index
         AST::VarInstruction.new(opcode, global_idx)
-
       when .table_get?, .table_set?
         table_idx = parse_table_index
         AST::TableInstruction.new(opcode, table_idx)
-
       when .i32_load?, .i64_load?, .f32_load?, .f64_load?,
            .i32_load8_s?, .i32_load8_u?, .i32_load16_s?, .i32_load16_u?,
            .i64_load8_s?, .i64_load8_u?, .i64_load16_s?, .i64_load16_u?, .i64_load32_s?, .i64_load32_u?,
@@ -545,34 +531,26 @@ module Awsm::Text
            .i32_store8?, .i32_store16?, .i64_store8?, .i64_store16?, .i64_store32?
         memarg = parse_memarg
         AST::MemoryInstruction.new(opcode, memarg)
-
       when .memory_size?, .memory_grow?
         AST::MemorySizeGrowInstruction.new(opcode)
-
       when .i32_const?
         value = parse_i32
         AST::I32ConstInstruction.new(value)
-
       when .i64_const?
         value = parse_i64
         AST::I64ConstInstruction.new(value)
-
       when .f32_const?
         value = parse_f32
         AST::F32ConstInstruction.new(value)
-
       when .f64_const?
         value = parse_f64
         AST::F64ConstInstruction.new(value)
-
       when .ref_null?
         ref_type = parse_value_type
         AST::RefNullInstruction.new(ref_type)
-
       when .ref_func?
         func_idx = parse_func_index
         AST::RefFuncInstruction.new(func_idx)
-
       else
         raise "Unhandled opcode: #{opcode}"
       end
@@ -744,7 +722,7 @@ module Awsm::Text
       when "f64"       then ValueType::F64
       when "funcref"   then ValueType::FuncRef
       when "externref" then ValueType::ExternRef
-      else raise "Unknown value type: #{keyword}"
+      else                  raise "Unknown value type: #{keyword}"
       end
     end
 
@@ -757,7 +735,7 @@ module Awsm::Text
         when .table?    then @table_names[name]? || raise "Unknown table: #{name}"
         when .memory?   then @memory_names[name]? || raise "Unknown memory: #{name}"
         when .global?   then @global_names[name]? || raise "Unknown global: #{name}"
-        else raise "Unknown export kind"
+        else                 raise "Unknown export kind"
         end
       else
         parse_u32

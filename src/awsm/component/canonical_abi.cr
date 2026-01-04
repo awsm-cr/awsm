@@ -391,17 +391,17 @@ module Awsm::Component
       # Returns (ptr, len) tuple
       def lower_string(value : String) : {UInt32, UInt32}
         bytes = case @options.encoding
-               when Encoding::UTF8
-                 value.to_slice
-               when Encoding::UTF16
-                 # TODO: Implement UTF-16 encoding
-                 raise "UTF-16 encoding not yet implemented"
-               when Encoding::CompactUTF16
-                 # TODO: Implement compact UTF-16 encoding
-                 raise "Compact UTF-16 encoding not yet implemented"
-               else
-                 raise "Unknown encoding: #{@options.encoding}"
-               end
+                when Encoding::UTF8
+                  value.to_slice
+                when Encoding::UTF16
+                  # TODO: Implement UTF-16 encoding
+                  raise "UTF-16 encoding not yet implemented"
+                when Encoding::CompactUTF16
+                  # TODO: Implement compact UTF-16 encoding
+                  raise "Compact UTF-16 encoding not yet implemented"
+                else
+                  raise "Unknown encoding: #{@options.encoding}"
+                end
 
         # Allocate memory for string (requires realloc)
         ptr = allocate(bytes.size.to_u32, 1_u32)

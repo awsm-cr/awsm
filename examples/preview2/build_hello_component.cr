@@ -37,7 +37,7 @@ core_module.exports << Awsm::AST::Export.new(
 message = "Hello from WASI Preview 2 Component!\n"
 offset_expr = [Awsm::AST::I32ConstInstruction.new(0)] of Awsm::AST::Instruction
 core_module.data << Awsm::AST::Data.active(
-  0_u32, # memory index
+  0_u32,       # memory index
   offset_expr, # offset expression
   message.to_slice
 )
@@ -69,11 +69,11 @@ core_module.types << start_type
 # fd_write(1, 100, 1, 200)  ; stdout, iovec_addr, iovec_count, nwritten_addr
 # drop result
 start_body = [
-  Awsm::AST::I32ConstInstruction.new(1),    # fd = 1 (stdout)
-  Awsm::AST::I32ConstInstruction.new(100),  # iovs = 100 (iovec address)
-  Awsm::AST::I32ConstInstruction.new(1),    # iovs_len = 1 (one iovec)
-  Awsm::AST::I32ConstInstruction.new(200),  # nwritten = 200 (output address)
-  Awsm::AST::CallInstruction.new(0_u32),     # call fd_write (import index 0)
+  Awsm::AST::I32ConstInstruction.new(1),                     # fd = 1 (stdout)
+  Awsm::AST::I32ConstInstruction.new(100),                   # iovs = 100 (iovec address)
+  Awsm::AST::I32ConstInstruction.new(1),                     # iovs_len = 1 (one iovec)
+  Awsm::AST::I32ConstInstruction.new(200),                   # nwritten = 200 (output address)
+  Awsm::AST::CallInstruction.new(0_u32),                     # call fd_write (import index 0)
   Awsm::AST::SimpleInstruction.new(Awsm::AST::Opcode::Drop), # drop result
 ] of Awsm::AST::Instruction
 
@@ -90,7 +90,7 @@ core_module.functions << start_func
 core_module.exports << Awsm::AST::Export.new(
   "_start",
   Awsm::ExternalKind::Function,
-  1_u32  # Function index 1 (imports come first, then defined functions)
+  1_u32 # Function index 1 (imports come first, then defined functions)
 )
 
 # Encode the core module

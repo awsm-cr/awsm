@@ -252,6 +252,34 @@ module Awsm
     end
   end
 
+  # Gas exhausted (execution limit reached)
+  class GasExhausted < Trap
+    def initialize(limit : UInt64)
+      super("Gas exhausted: execution limit of #{limit} instructions reached")
+    end
+  end
+
+  # Call stack limit exceeded
+  class CallStackLimitExceeded < Trap
+    def initialize(limit : UInt32)
+      super("Call stack depth limit exceeded: #{limit}")
+    end
+  end
+
+  # Memory limit exceeded
+  class MemoryLimitExceeded < Trap
+    def initialize(requested : UInt32, limit : UInt32)
+      super("Memory limit exceeded: requested #{requested} pages, limit is #{limit} pages")
+    end
+  end
+
+  # Table size limit exceeded
+  class TableLimitExceeded < Trap
+    def initialize(requested : UInt32, limit : UInt32)
+      super("Table size limit exceeded: requested #{requested} elements, limit is #{limit} elements")
+    end
+  end
+
   # ====================
   # Host/Import Errors
   # ====================
