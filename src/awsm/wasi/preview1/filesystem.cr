@@ -182,6 +182,39 @@ module Awsm::WASI::Preview1
         end
       end
 
+      # Seek to position in file
+      def seek(offset : Int64, whence : ::IO::Seek) : Result(UInt64, Errno)
+        return Result(UInt64, Errno).err(Errno::BadF) unless @io
+        return Result(UInt64, Errno).err(Errno::IsDir) if @descriptor_type.directory?
+
+        begin
+          io = @io.not_nil!
+          new_pos = io.seek(offset, whence)
+          # seek returns self, so we need to use tell to get position
+          actual_pos = io.tell
+          Result(UInt64, Errno).ok(actual_pos.to_u64)
+        rescue ex : ::IO::Error
+          Result(UInt64, Errno).err(Errno::Io)
+        rescue ex
+          Result(UInt64, Errno).err(Errno::Io)
+        end
+      end
+
+      # Get current position in file
+      def tell : Result(UInt64, Errno)
+        return Result(UInt64, Errno).err(Errno::BadF) unless @io
+        return Result(UInt64, Errno).err(Errno::IsDir) if @descriptor_type.directory?
+
+        begin
+          pos = @io.not_nil!.tell
+          Result(UInt64, Errno).ok(pos.to_u64)
+        rescue ex : ::IO::Error
+          Result(UInt64, Errno).err(Errno::Io)
+        rescue ex
+          Result(UInt64, Errno).err(Errno::Io)
+        end
+      end
+
       # Close the descriptor
       def close
         @io.try &.close

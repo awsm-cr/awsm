@@ -67,6 +67,53 @@ module Awsm::Binary
       when AST::RefFuncInstruction
         writer.write_byte(AST::Opcode::RefFunc.value.to_u8)
         writer.write_u32(instr.func_idx)
+      when AST::FcInstruction
+        writer.write_byte(0xFC_u8) # FC prefix
+        writer.write_u32(instr.fc_opcode.value.to_u32)
+      when AST::MemoryInitInstruction
+        writer.write_byte(0xFC_u8) # FC prefix
+        writer.write_u32(AST::FcOpcode::MemoryInit.value.to_u32)
+        writer.write_u32(instr.data_idx)
+        writer.write_u32(instr.mem_idx)
+      when AST::DataDropInstruction
+        writer.write_byte(0xFC_u8) # FC prefix
+        writer.write_u32(AST::FcOpcode::DataDrop.value.to_u32)
+        writer.write_u32(instr.data_idx)
+      when AST::MemoryCopyInstruction
+        writer.write_byte(0xFC_u8) # FC prefix
+        writer.write_u32(AST::FcOpcode::MemoryCopy.value.to_u32)
+        writer.write_u32(instr.dest_mem)
+        writer.write_u32(instr.src_mem)
+      when AST::MemoryFillInstruction
+        writer.write_byte(0xFC_u8) # FC prefix
+        writer.write_u32(AST::FcOpcode::MemoryFill.value.to_u32)
+        writer.write_u32(instr.mem_idx)
+      when AST::TableInitInstruction
+        writer.write_byte(0xFC_u8) # FC prefix
+        writer.write_u32(AST::FcOpcode::TableInit.value.to_u32)
+        writer.write_u32(instr.elem_idx)
+        writer.write_u32(instr.table_idx)
+      when AST::ElemDropInstruction
+        writer.write_byte(0xFC_u8) # FC prefix
+        writer.write_u32(AST::FcOpcode::ElemDrop.value.to_u32)
+        writer.write_u32(instr.elem_idx)
+      when AST::TableCopyInstruction
+        writer.write_byte(0xFC_u8) # FC prefix
+        writer.write_u32(AST::FcOpcode::TableCopy.value.to_u32)
+        writer.write_u32(instr.dest_table)
+        writer.write_u32(instr.src_table)
+      when AST::TableGrowInstruction
+        writer.write_byte(0xFC_u8) # FC prefix
+        writer.write_u32(AST::FcOpcode::TableGrow.value.to_u32)
+        writer.write_u32(instr.table_idx)
+      when AST::TableSizeInstruction
+        writer.write_byte(0xFC_u8) # FC prefix
+        writer.write_u32(AST::FcOpcode::TableSize.value.to_u32)
+        writer.write_u32(instr.table_idx)
+      when AST::TableFillInstruction
+        writer.write_byte(0xFC_u8) # FC prefix
+        writer.write_u32(AST::FcOpcode::TableFill.value.to_u32)
+        writer.write_u32(instr.table_idx)
       else
         raise "Unknown instruction type: #{instr.class}"
       end

@@ -460,6 +460,8 @@ module Awsm::Text
         # Try to parse as opcode
         if opcode = AST::Opcode.from_name(keyword)
           parse_instruction_for_opcode(opcode)
+        elsif fc_opcode = AST::FcOpcode.from_name(keyword)
+          parse_instruction_for_fc_opcode(fc_opcode)
         else
           raise "Unknown instruction: #{keyword} at #{@current_token.location}"
         end
@@ -553,6 +555,104 @@ module Awsm::Text
         AST::RefFuncInstruction.new(func_idx)
       else
         raise "Unhandled opcode: #{opcode}"
+      end
+    end
+
+    # Parse FC-prefixed instruction
+    private def parse_instruction_for_fc_opcode(fc_opcode : AST::FcOpcode) : AST::Instruction
+      case fc_opcode
+      when .i32_trunc_sat_f32_s?, .i32_trunc_sat_f32_u?,
+           .i32_trunc_sat_f64_s?, .i32_trunc_sat_f64_u?,
+           .i64_trunc_sat_f32_s?, .i64_trunc_sat_f32_u?,
+           .i64_trunc_sat_f64_s?, .i64_trunc_sat_f64_u?
+        # Saturating truncate operations - no parameters
+        AST::FcInstruction.new(fc_opcode)
+      when .memory_init?
+        # memory.init data_idx mem_idx
+        data_idx = parse_u32
+        mem_idx = if current_is_integer?
+                    parse_u32
+                  else
+                    0_u32
+                  end
+        AST::MemoryInitInstruction.new(data_idx, mem_idx)
+      when .data_drop?
+        # data.drop data_idx
+        data_idx = parse_u32
+        AST::DataDropInstruction.new(data_idx)
+      when .memory_copy?
+        # memory.copy [dest_mem] [src_mem]
+        dest_mem = if current_is_integer?
+                     parse_u32
+                   else
+                     0_u32
+                   end
+        src_mem = if current_is_integer?
+                    parse_u32
+                  else
+                    0_u32
+                  end
+        AST::MemoryCopyInstruction.new(dest_mem, src_mem)
+      when .memory_fill?
+        # memory.fill [mem_idx]
+        mem_idx = if current_is_integer?
+                    parse_u32
+                  else
+                    0_u32
+                  end
+        AST::MemoryFillInstruction.new(mem_idx)
+      when .table_init?
+        # table.init elem_idx table_idx
+        elem_idx = parse_u32
+        table_idx = if current_is_integer?
+                      parse_u32
+                    else
+                      0_u32
+                    end
+        AST::TableInitInstruction.new(elem_idx, table_idx)
+      when .elem_drop?
+        # elem.drop elem_idx
+        elem_idx = parse_u32
+        AST::ElemDropInstruction.new(elem_idx)
+      when .table_copy?
+        # table.copy [dest_table] [src_table]
+        dest_table = if current_is_integer?
+                       parse_u32
+                     else
+                       0_u32
+                     end
+        src_table = if current_is_integer?
+                      parse_u32
+                    else
+                      0_u32
+                    end
+        AST::TableCopyInstruction.new(dest_table, src_table)
+      when .table_grow?
+        # table.grow [table_idx]
+        table_idx = if current_is_integer?
+                      parse_u32
+                    else
+                      0_u32
+                    end
+        AST::TableGrowInstruction.new(table_idx)
+      when .table_size?
+        # table.size [table_idx]
+        table_idx = if current_is_integer?
+                      parse_u32
+                    else
+                      0_u32
+                    end
+        AST::TableSizeInstruction.new(table_idx)
+      when .table_fill?
+        # table.fill [table_idx]
+        table_idx = if current_is_integer?
+                      parse_u32
+                    else
+                      0_u32
+                    end
+        AST::TableFillInstruction.new(table_idx)
+      else
+        raise "Unhandled FC opcode: #{fc_opcode}"
       end
     end
 

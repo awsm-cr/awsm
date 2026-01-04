@@ -134,6 +134,28 @@ module Awsm::Validation
         # Validate function index exists
         ctx.function_type(instr.func_idx)
         ctx.push_type(ValueType::FuncRef)
+      when AST::FcInstruction
+        validate_fc_instruction(ctx, instr)
+      when AST::MemoryInitInstruction
+        validate_memory_init(ctx, instr)
+      when AST::DataDropInstruction
+        validate_data_drop(ctx, instr)
+      when AST::MemoryCopyInstruction
+        validate_memory_copy(ctx, instr)
+      when AST::MemoryFillInstruction
+        validate_memory_fill(ctx, instr)
+      when AST::TableInitInstruction
+        validate_table_init(ctx, instr)
+      when AST::ElemDropInstruction
+        validate_elem_drop(ctx, instr)
+      when AST::TableCopyInstruction
+        validate_table_copy(ctx, instr)
+      when AST::TableGrowInstruction
+        validate_table_grow(ctx, instr)
+      when AST::TableSizeInstruction
+        validate_table_size(ctx, instr)
+      when AST::TableFillInstruction
+        validate_table_fill(ctx, instr)
       else
         raise "Unknown instruction type: #{instr.class}"
       end
@@ -423,6 +445,119 @@ module Awsm::Validation
       ctx.pop_type(t)
       ctx.pop_type(t)
       ctx.push_type(t)
+    end
+
+    # FC instruction validation
+
+    private def validate_fc_instruction(ctx : Context, instr : AST::FcInstruction) : Nil
+      # Saturating truncate operations
+      case instr.fc_opcode
+      when .i32_trunc_sat_f32_s?, .i32_trunc_sat_f32_u?
+        ctx.pop_type(ValueType::F32)
+        ctx.push_type(ValueType::I32)
+      when .i32_trunc_sat_f64_s?, .i32_trunc_sat_f64_u?
+        ctx.pop_type(ValueType::F64)
+        ctx.push_type(ValueType::I32)
+      when .i64_trunc_sat_f32_s?, .i64_trunc_sat_f32_u?
+        ctx.pop_type(ValueType::F32)
+        ctx.push_type(ValueType::I64)
+      when .i64_trunc_sat_f64_s?, .i64_trunc_sat_f64_u?
+        ctx.pop_type(ValueType::F64)
+        ctx.push_type(ValueType::I64)
+      else
+        raise ValidationError.new("Unknown FC opcode: #{instr.fc_opcode}")
+      end
+    end
+
+    private def validate_memory_init(ctx : Context, instr : AST::MemoryInitInstruction) : Nil
+      # Validate data segment exists
+      raise ValidationError.new("Data segment index out of bounds: #{instr.data_idx}") if instr.data_idx >= ctx.module.data.size
+      # Validate memory exists
+      raise ValidationError.new("Memory index out of bounds: #{instr.mem_idx}") if instr.mem_idx >= ctx.module.memories.size
+      # Pop: i32 (size), i32 (offset in data), i32 (dest in memory)
+      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(ValueType::I32)
+    end
+
+    private def validate_data_drop(ctx : Context, instr : AST::DataDropInstruction) : Nil
+      # Validate data segment exists
+      raise ValidationError.new("Data segment index out of bounds: #{instr.data_idx}") if instr.data_idx >= ctx.module.data.size
+    end
+
+    private def validate_memory_copy(ctx : Context, instr : AST::MemoryCopyInstruction) : Nil
+      # Validate memories exist
+      raise ValidationError.new("Dest memory index out of bounds: #{instr.dest_mem}") if instr.dest_mem >= ctx.module.memories.size
+      raise ValidationError.new("Src memory index out of bounds: #{instr.src_mem}") if instr.src_mem >= ctx.module.memories.size
+      # Pop: i32 (size), i32 (src offset), i32 (dest offset)
+      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(ValueType::I32)
+    end
+
+    private def validate_memory_fill(ctx : Context, instr : AST::MemoryFillInstruction) : Nil
+      # Validate memory exists
+      raise ValidationError.new("Memory index out of bounds: #{instr.mem_idx}") if instr.mem_idx >= ctx.module.memories.size
+      # Pop: i32 (size), i32 (value), i32 (offset)
+      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(ValueType::I32)
+    end
+
+    private def validate_table_init(ctx : Context, instr : AST::TableInitInstruction) : Nil
+      # Validate element segment exists
+      raise ValidationError.new("Element segment index out of bounds: #{instr.elem_idx}") if instr.elem_idx >= ctx.module.elements.size
+      # Validate table exists
+      raise ValidationError.new("Table index out of bounds: #{instr.table_idx}") if instr.table_idx >= ctx.module.tables.size
+      # Pop: i32 (size), i32 (offset in elem), i32 (dest in table)
+      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(ValueType::I32)
+    end
+
+    private def validate_elem_drop(ctx : Context, instr : AST::ElemDropInstruction) : Nil
+      # Validate element segment exists
+      raise ValidationError.new("Element segment index out of bounds: #{instr.elem_idx}") if instr.elem_idx >= ctx.module.elements.size
+    end
+
+    private def validate_table_copy(ctx : Context, instr : AST::TableCopyInstruction) : Nil
+      # Validate tables exist
+      raise ValidationError.new("Dest table index out of bounds: #{instr.dest_table}") if instr.dest_table >= ctx.module.tables.size
+      raise ValidationError.new("Src table index out of bounds: #{instr.src_table}") if instr.src_table >= ctx.module.tables.size
+      # Pop: i32 (size), i32 (src offset), i32 (dest offset)
+      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(ValueType::I32)
+    end
+
+    private def validate_table_grow(ctx : Context, instr : AST::TableGrowInstruction) : Nil
+      # Validate table exists
+      raise ValidationError.new("Table index out of bounds: #{instr.table_idx}") if instr.table_idx >= ctx.module.tables.size
+      # Get table type
+      table = ctx.module.tables[instr.table_idx]
+      # Pop: i32 (delta), ref_type (init value)
+      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(table.elem_type)
+      # Push: i32 (old size or -1)
+      ctx.push_type(ValueType::I32)
+    end
+
+    private def validate_table_size(ctx : Context, instr : AST::TableSizeInstruction) : Nil
+      # Validate table exists
+      raise ValidationError.new("Table index out of bounds: #{instr.table_idx}") if instr.table_idx >= ctx.module.tables.size
+      # Push: i32 (size)
+      ctx.push_type(ValueType::I32)
+    end
+
+    private def validate_table_fill(ctx : Context, instr : AST::TableFillInstruction) : Nil
+      # Validate table exists
+      raise ValidationError.new("Table index out of bounds: #{instr.table_idx}") if instr.table_idx >= ctx.module.tables.size
+      # Get table type
+      table = ctx.module.tables[instr.table_idx]
+      # Pop: i32 (size), ref_type (value), i32 (offset)
+      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(table.elem_type)
+      ctx.pop_type(ValueType::I32)
     end
   end
 end

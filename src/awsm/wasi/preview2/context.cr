@@ -2,6 +2,9 @@
 # Provides access to all WASI Preview 2 interfaces
 
 require "vfs"
+require "vsock"
+require "./interfaces/io/poll"
+require "./interfaces/clocks/subscription"
 
 module Awsm::WASI::Preview2
   # Context for WASI Preview 2
@@ -15,6 +18,11 @@ module Awsm::WASI::Preview2
     @filesystem : WASI::ResourceTable(Interfaces::Filesystem::FileDescriptor)
     @preopens : Array(Interfaces::Filesystem::PreopenedDirectory)
 
+    # Pollables and subscriptions
+    @pollables : Hash(UInt32, Interfaces::IO::Pollable)
+    @clock_subscriptions : Hash(UInt32, Interfaces::Clocks::ClockSubscription)
+    @next_pollable_handle : UInt32
+
     # Standard stream handles
     getter stdin_handle : UInt32
     getter stdout_handle : UInt32
@@ -25,6 +33,7 @@ module Awsm::WASI::Preview2
     getter env : Hash(String, String)
     getter initial_cwd : String?
     getter vfs : VFS::FileSystem
+    getter vsock : VSock::Provider
     getter filesystem : WASI::ResourceTable(Interfaces::Filesystem::FileDescriptor)
     getter preopens : Array(Interfaces::Filesystem::PreopenedDirectory)
 
@@ -36,14 +45,24 @@ module Awsm::WASI::Preview2
       stderr : ::IO = STDERR,
       @initial_cwd : String? = nil,
       vfs : VFS::FileSystem? = nil,
+      vsock : VSock::Provider? = nil,
     )
       # Initialize VFS (default to local filesystem)
       @vfs = vfs || VFS.local
+
+      # Initialize VSock (default to system sockets)
+      @vsock = vsock || VSock.system
+
       # Initialize resource tables
       @input_streams = WASI::ResourceTable(Interfaces::IO::InputStream).new
       @output_streams = WASI::ResourceTable(Interfaces::IO::OutputStream).new
       @filesystem = WASI::ResourceTable(Interfaces::Filesystem::FileDescriptor).new
       @preopens = [] of Interfaces::Filesystem::PreopenedDirectory
+
+      # Initialize pollables and subscriptions
+      @pollables = {} of UInt32 => Interfaces::IO::Pollable
+      @clock_subscriptions = {} of UInt32 => Interfaces::Clocks::ClockSubscription
+      @next_pollable_handle = 1000_u32 # Start at 1000 to avoid conflicts with streams
 
       # Create standard streams
       @stdin_handle = @input_streams.add(Interfaces::IO::InputStream.new(0_u32, stdin))
@@ -238,6 +257,46 @@ module Awsm::WASI::Preview2
       WASI::Result(Nil, WASI::Errno).ok(nil)
     end
 
+    # Allocate a new pollable handle
+    def allocate_pollable_handle : UInt32
+      handle = @next_pollable_handle
+      @next_pollable_handle += 1
+      handle
+    end
+
+    # Register a clock subscription
+    def register_clock_subscription(handle : UInt32, subscription : Interfaces::Clocks::ClockSubscription) : Nil
+      @clock_subscriptions[handle] = subscription
+      @pollables[handle] = subscription.pollable
+    end
+
+    # Get a pollable by handle
+    def get_pollable(handle : UInt32) : Interfaces::IO::Pollable?
+      @pollables[handle]?
+    end
+
+    # Get multiple pollables by handles
+    def get_pollables(handles : Array(UInt32)) : Array(Interfaces::IO::Pollable)
+      handles.compact_map { |h| @pollables[h]? }
+    end
+
+    # Remove a pollable (cleanup when done)
+    def remove_pollable(handle : UInt32) : Nil
+      @pollables.delete(handle)
+      @clock_subscriptions.delete(handle)
+    end
+
+    # Poll a list of pollables
+    def poll(handles : Array(UInt32)) : Array(UInt32)
+      pollables = get_pollables(handles)
+      return [] of UInt32 if pollables.empty?
+
+      ready_indices = Interfaces::IO.poll_list(pollables)
+
+      # Map back to handles
+      ready_indices.map { |idx| handles[idx] }
+    end
+
     # Builder pattern for constructing contexts
     class Builder
       @args : Array(String) = [] of String
@@ -247,6 +306,7 @@ module Awsm::WASI::Preview2
       @stderr : ::IO = STDERR
       @initial_cwd : String? = nil
       @vfs : VFS::FileSystem? = nil
+      @vsock : VSock::Provider? = nil
 
       def args(args : Array(String)) : self
         @args = args
@@ -308,6 +368,24 @@ module Awsm::WASI::Preview2
         self
       end
 
+      # Set VSock provider (defaults to system sockets)
+      def vsock(provider : VSock::Provider) : self
+        @vsock = provider
+        self
+      end
+
+      # Use system sockets (default)
+      def system_vsock : self
+        @vsock = VSock.system
+        self
+      end
+
+      # Use in-memory sockets (isolated, safe for testing)
+      def memory_vsock : self
+        @vsock = VSock.memory
+        self
+      end
+
       def build : Context
         Context.new(
           args: @args,
@@ -316,7 +394,8 @@ module Awsm::WASI::Preview2
           stdout: @stdout,
           stderr: @stderr,
           initial_cwd: @initial_cwd,
-          vfs: @vfs
+          vfs: @vfs,
+          vsock: @vsock
         )
       end
     end

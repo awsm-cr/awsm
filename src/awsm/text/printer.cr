@@ -246,6 +246,52 @@ module Awsm::Text
         print_value_type(instr.ref_type)
       when AST::RefFuncInstruction
         @io << "ref.func " << instr.func_idx
+      when AST::FcInstruction
+        @io << instr.fc_opcode.to_name
+      when AST::MemoryInitInstruction
+        @io << "memory.init " << instr.data_idx
+        if instr.mem_idx != 0
+          @io << " " << instr.mem_idx
+        end
+      when AST::DataDropInstruction
+        @io << "data.drop " << instr.data_idx
+      when AST::MemoryCopyInstruction
+        @io << "memory.copy"
+        if instr.dest_mem != 0 || instr.src_mem != 0
+          @io << " " << instr.dest_mem << " " << instr.src_mem
+        end
+      when AST::MemoryFillInstruction
+        @io << "memory.fill"
+        if instr.mem_idx != 0
+          @io << " " << instr.mem_idx
+        end
+      when AST::TableInitInstruction
+        @io << "table.init " << instr.elem_idx
+        if instr.table_idx != 0
+          @io << " " << instr.table_idx
+        end
+      when AST::ElemDropInstruction
+        @io << "elem.drop " << instr.elem_idx
+      when AST::TableCopyInstruction
+        @io << "table.copy"
+        if instr.dest_table != 0 || instr.src_table != 0
+          @io << " " << instr.dest_table << " " << instr.src_table
+        end
+      when AST::TableGrowInstruction
+        @io << "table.grow"
+        if instr.table_idx != 0
+          @io << " " << instr.table_idx
+        end
+      when AST::TableSizeInstruction
+        @io << "table.size"
+        if instr.table_idx != 0
+          @io << " " << instr.table_idx
+        end
+      when AST::TableFillInstruction
+        @io << "table.fill"
+        if instr.table_idx != 0
+          @io << " " << instr.table_idx
+        end
       end
     end
 

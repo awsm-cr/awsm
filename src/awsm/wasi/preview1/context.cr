@@ -1,4 +1,5 @@
 require "vfs"
+require "vsock"
 require "./types"
 require "../common/resource_table"
 require "../common/io"
@@ -20,9 +21,10 @@ module Awsm::WASI::Preview1
     getter filesystem : ResourceTable(Filesystem::FileDescriptor)
     getter preopens : Array(Filesystem::PreopenedDirectory)
     getter vfs : VFS::FileSystem
+    getter vsock : VSock::Provider
 
     # Legacy constructor for backward compatibility
-    def initialize(args : Array(String)? = nil, env : Hash(String, String)? = nil, preopen_dirs : Array(String)? = nil, vfs : VFS::FileSystem? = nil)
+    def initialize(args : Array(String)? = nil, env : Hash(String, String)? = nil, preopen_dirs : Array(String)? = nil, vfs : VFS::FileSystem? = nil, vsock : VSock::Provider? = nil)
       # Build CLI component from legacy args
       @cli = CLI::Component.build
         .inherit_stdio
@@ -37,6 +39,9 @@ module Awsm::WASI::Preview1
       # Initialize VFS (default to local filesystem)
       @vfs = vfs || VFS.local
 
+      # Initialize VSock (default to system sockets)
+      @vsock = vsock || VSock.system
+
       @filesystem = ResourceTable(Filesystem::FileDescriptor).new
       @preopens = [] of Filesystem::PreopenedDirectory
 
@@ -49,11 +54,14 @@ module Awsm::WASI::Preview1
     end
 
     # Component-based constructor
-    protected def initialize(@cli : CLI::Component?, vfs : VFS::FileSystem? = nil)
+    protected def initialize(@cli : CLI::Component?, vfs : VFS::FileSystem? = nil, vsock : VSock::Provider? = nil)
       build_internal_state if @cli
 
       # Initialize VFS (default to local filesystem)
       @vfs = vfs || VFS.local
+
+      # Initialize VSock (default to system sockets)
+      @vsock = vsock || VSock.system
 
       @filesystem = ResourceTable(Filesystem::FileDescriptor).new
       @preopens = [] of Filesystem::PreopenedDirectory
@@ -301,14 +309,134 @@ module Awsm::WASI::Preview1
       Result(Nil, Errno).ok(nil)
     end
 
+    # Seek in file descriptor
+    def file_seek(fd_handle : UInt32, offset : Int64, whence : ::IO::Seek) : Result(UInt64, Errno)
+      fd = @filesystem.get(fd_handle)
+      return Result(UInt64, Errno).err(Errno::BadF) unless fd
+      fd.seek(offset, whence)
+    end
+
+    # Get current position in file
+    def file_tell(fd_handle : UInt32) : Result(UInt64, Errno)
+      fd = @filesystem.get(fd_handle)
+      return Result(UInt64, Errno).err(Errno::BadF) unless fd
+      fd.tell
+    end
+
+    # Create directory
+    def path_create_directory(path : String) : Result(Nil, Errno)
+      begin
+        @vfs.provider.mkdir(path, File::Permissions.new(0o755))
+        Result(Nil, Errno).ok(nil)
+      rescue ex : File::AlreadyExistsError
+        Result(Nil, Errno).err(Errno::Exist)
+      rescue ex : File::AccessDeniedError
+        Result(Nil, Errno).err(Errno::Access)
+      rescue ex
+        Result(Nil, Errno).err(Errno::Io)
+      end
+    end
+
+    # Remove directory
+    def path_remove_directory(path : String) : Result(Nil, Errno)
+      begin
+        @vfs.provider.rmdir(path)
+        Result(Nil, Errno).ok(nil)
+      rescue ex : File::NotFoundError
+        Result(Nil, Errno).err(Errno::NoEnt)
+      rescue ex : File::AccessDeniedError
+        Result(Nil, Errno).err(Errno::Access)
+      rescue ex
+        Result(Nil, Errno).err(Errno::Io)
+      end
+    end
+
+    # Unlink/delete file
+    def path_unlink_file(path : String) : Result(Nil, Errno)
+      begin
+        @vfs.provider.delete_file(path)
+        Result(Nil, Errno).ok(nil)
+      rescue ex : File::NotFoundError
+        Result(Nil, Errno).err(Errno::NoEnt)
+      rescue ex : File::AccessDeniedError
+        Result(Nil, Errno).err(Errno::Access)
+      rescue ex
+        Result(Nil, Errno).err(Errno::Io)
+      end
+    end
+
+    # Rename file or directory
+    def path_rename(old_path : String, new_path : String) : Result(Nil, Errno)
+      begin
+        # VFS doesn't have rename, so we need to use File.rename
+        # This is a limitation - in a full implementation we'd add rename to VFS
+        File.rename(old_path, new_path)
+        Result(Nil, Errno).ok(nil)
+      rescue ex : File::NotFoundError
+        Result(Nil, Errno).err(Errno::NoEnt)
+      rescue ex : File::AccessDeniedError
+        Result(Nil, Errno).err(Errno::Access)
+      rescue ex : File::AlreadyExistsError
+        Result(Nil, Errno).err(Errno::Exist)
+      rescue ex
+        Result(Nil, Errno).err(Errno::Io)
+      end
+    end
+
+    # Get file stat by path
+    def path_filestat_get(path : String) : Result(Filesystem::FileStat, Errno)
+      begin
+        vfs_info = @vfs.provider.info(path)
+        stat = Filesystem::FileStat.new(
+          size: vfs_info.size.to_u64,
+          atim: vfs_info.modification_time.to_unix_ns.to_u64,
+          mtim: vfs_info.modification_time.to_unix_ns.to_u64,
+          ctim: vfs_info.modification_time.to_unix_ns.to_u64,
+          file_type: vfs_file_type_to_wasi(vfs_info.type),
+          nlink: 1_u64,
+          dev: 0_u64,
+          ino: 0_u64
+        )
+        Result(Filesystem::FileStat, Errno).ok(stat)
+      rescue ex : File::NotFoundError
+        Result(Filesystem::FileStat, Errno).err(Errno::NoEnt)
+      rescue ex : File::AccessDeniedError
+        Result(Filesystem::FileStat, Errno).err(Errno::Access)
+      rescue ex
+        Result(Filesystem::FileStat, Errno).err(Errno::Io)
+      end
+    end
+
+    # Convert VFS file type to WASI DescriptorType
+    private def vfs_file_type_to_wasi(type : File::Type) : Filesystem::DescriptorType
+      case type
+      when File::Type::File
+        Filesystem::DescriptorType::RegularFile
+      when File::Type::Directory
+        Filesystem::DescriptorType::Directory
+      when File::Type::Symlink
+        Filesystem::DescriptorType::SymbolicLink
+      when File::Type::CharacterDevice
+        Filesystem::DescriptorType::CharDevice
+      when File::Type::BlockDevice
+        Filesystem::DescriptorType::BlockDevice
+      when File::Type::Socket
+        Filesystem::DescriptorType::SocketStream
+      else
+        Filesystem::DescriptorType::Unknown
+      end
+    end
+
     # Builder for constructing WASI contexts with custom components
     class Builder
       @cli : CLI::Component?
       @vfs : VFS::FileSystem?
+      @vsock : VSock::Provider?
 
       def initialize
         @cli = nil
         @vfs = nil
+        @vsock = nil
       end
 
       # Add pre-built CLI component
@@ -349,8 +477,26 @@ module Awsm::WASI::Preview1
         self
       end
 
+      # Set VSock provider (defaults to system sockets)
+      def vsock(provider : VSock::Provider) : self
+        @vsock = provider
+        self
+      end
+
+      # Use system sockets (default)
+      def system_vsock : self
+        @vsock = VSock.system
+        self
+      end
+
+      # Use in-memory sockets (isolated, safe for testing)
+      def memory_vsock : self
+        @vsock = VSock.memory
+        self
+      end
+
       def build : Context
-        Context.new(cli: @cli, vfs: @vfs)
+        Context.new(cli: @cli, vfs: @vfs, vsock: @vsock)
       end
     end
   end

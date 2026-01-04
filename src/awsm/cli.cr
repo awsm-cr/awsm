@@ -947,6 +947,604 @@ module Awsm
 
         [Runtime::Value.i32(0)] # Success
       end
+
+      # clock_res_get: Get clock resolution (i32, i32) -> i32
+      clock_res_get_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "clock_res_get", clock_res_get_type) do |args|
+        clock_id = args[0].as_i32
+        resolution_ptr = args[1].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Resolution in nanoseconds
+        # For all clocks, we use nanosecond resolution
+        resolution = 1_u64 # 1 nanosecond
+
+        # Write resolution (u64 little-endian)
+        resolution_bytes = Bytes.new(8)
+        IO::ByteFormat::LittleEndian.encode(resolution, resolution_bytes)
+        memory.write(resolution_ptr.to_u32, resolution_bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # clock_time_get: Get current time (i32, i64, i32) -> i32
+      clock_time_get_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I64, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "clock_time_get", clock_time_get_type) do |args|
+        clock_id = args[0].as_i32
+        precision = args[1].as_i64
+        time_ptr = args[2].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Get current time in nanoseconds
+        time_ns = case clock_id
+                  when 0 # REALTIME
+                    Time.utc.to_unix_ns.to_u64
+                  when 1 # MONOTONIC
+                    Time.monotonic.total_nanoseconds.to_u64
+                  else
+                    Time.utc.to_unix_ns.to_u64
+                  end
+
+        # Write time (u64 little-endian)
+        time_bytes = Bytes.new(8)
+        IO::ByteFormat::LittleEndian.encode(time_ns, time_bytes)
+        memory.write(time_ptr.to_u32, time_bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # random_get: Get random bytes (i32, i32) -> i32
+      random_get_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "random_get", random_get_type) do |args|
+        buf_ptr = args[0].as_i32
+        buf_len = args[1].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Generate random bytes
+        random_bytes = Random::Secure.random_bytes(buf_len)
+        memory.write(buf_ptr.to_u32, random_bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # sched_yield: Yield execution () -> i32
+      linker.define_func_i32("wasi_snapshot_preview1", "sched_yield") do
+        Fiber.yield
+        0 # Success
+      end
+
+      # fd_close: Close file descriptor (i32) -> i32
+      linker.define_func_i32_i32("wasi_snapshot_preview1", "fd_close") do |fd|
+        result = wasi.close_fd(fd.to_u32)
+        result.ok? ? 0 : result.unwrap_err.value.to_i32
+      end
+
+      # fd_read: Read from file descriptor (i32, i32, i32, i32) -> i32
+      fd_read_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_read", fd_read_type) do |args|
+        fd = args[0].as_i32
+        iovs_ptr = args[1].as_i32
+        iovs_len = args[2].as_i32
+        nread_ptr = args[3].as_i32
+
+        memory = store.memory(0_u32)
+        total_read = 0_u32
+        error_code = nil
+
+        # Read each iovec
+        iovs_len.times do |i|
+          iov_offset = iovs_ptr + (i * 8)
+
+          # Read buf_ptr
+          buf_ptr_bytes = Bytes.new(4)
+          memory.read(iov_offset.to_u32, buf_ptr_bytes)
+          buf_ptr = IO::ByteFormat::LittleEndian.decode(UInt32, buf_ptr_bytes)
+
+          # Read buf_len
+          buf_len_bytes = Bytes.new(4)
+          memory.read((iov_offset + 4).to_u32, buf_len_bytes)
+          buf_len = IO::ByteFormat::LittleEndian.decode(UInt32, buf_len_bytes)
+
+          # Read from file descriptor
+          result = wasi.file_read(fd.to_u32, buf_len.to_u64)
+          if result.err?
+            error_code = result.unwrap_err.value.to_i32
+            break
+          end
+
+          data = result.unwrap
+          memory.write(buf_ptr, data)
+          total_read += data.size.to_u32
+        end
+
+        # Return error if one occurred
+        next [Runtime::Value.i32(error_code)] if error_code
+
+        # Write total bytes read
+        nread_bytes = Bytes.new(4)
+        IO::ByteFormat::LittleEndian.encode(total_read, nread_bytes)
+        memory.write(nread_ptr.to_u32, nread_bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # fd_seek: Reposition file offset (i32, i64, i32, i32) -> i32
+      fd_seek_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I64, ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_seek", fd_seek_type) do |args|
+        fd = args[0].as_i32
+        offset = args[1].as_i64
+        whence_int = args[2].as_i32
+        newoffset_ptr = args[3].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Convert WASI whence to Crystal IO::Seek
+        whence = case whence_int
+                 when 0 then ::IO::Seek::Set
+                 when 1 then ::IO::Seek::Current
+                 when 2 then ::IO::Seek::End
+                 else        ::IO::Seek::Set
+                 end
+
+        result = wasi.file_seek(fd.to_u32, offset, whence)
+        next [Runtime::Value.i32(result.unwrap_err.value.to_i32)] if result.err?
+
+        new_offset = result.unwrap
+
+        # Write new offset (u64 little-endian)
+        offset_bytes = Bytes.new(8)
+        IO::ByteFormat::LittleEndian.encode(new_offset, offset_bytes)
+        memory.write(newoffset_ptr.to_u32, offset_bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # fd_tell: Get current file position (i32, i32) -> i32
+      fd_tell_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_tell", fd_tell_type) do |args|
+        fd = args[0].as_i32
+        offset_ptr = args[1].as_i32
+
+        memory = store.memory(0_u32)
+
+        result = wasi.file_tell(fd.to_u32)
+        next [Runtime::Value.i32(result.unwrap_err.value.to_i32)] if result.err?
+
+        offset = result.unwrap
+
+        # Write offset (u64 little-endian)
+        offset_bytes = Bytes.new(8)
+        IO::ByteFormat::LittleEndian.encode(offset, offset_bytes)
+        memory.write(offset_ptr.to_u32, offset_bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # fd_filestat_get: Get file stats (i32, i32) -> i32
+      fd_filestat_get_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_filestat_get", fd_filestat_get_type) do |args|
+        fd = args[0].as_i32
+        buf_ptr = args[1].as_i32
+
+        memory = store.memory(0_u32)
+
+        result = wasi.file_stat(fd.to_u32)
+        next [Runtime::Value.i32(result.unwrap_err.value.to_i32)] if result.err?
+
+        stat = result.unwrap
+
+        # Write filestat structure (64 bytes in WASI)
+        # dev (u64), ino (u64), filetype (u8), padding (7 bytes), nlink (u64), size (u64), atim (u64), mtim (u64), ctim (u64)
+        offset = buf_ptr.to_u32
+
+        # dev
+        bytes = Bytes.new(8)
+        IO::ByteFormat::LittleEndian.encode(stat.dev, bytes)
+        memory.write(offset, bytes)
+        offset += 8
+
+        # ino
+        IO::ByteFormat::LittleEndian.encode(stat.ino, bytes)
+        memory.write(offset, bytes)
+        offset += 8
+
+        # filetype (u8) + 7 bytes padding
+        memory.write(offset, Bytes[stat.file_type.value, 0, 0, 0, 0, 0, 0, 0])
+        offset += 8
+
+        # nlink
+        IO::ByteFormat::LittleEndian.encode(stat.nlink, bytes)
+        memory.write(offset, bytes)
+        offset += 8
+
+        # size
+        IO::ByteFormat::LittleEndian.encode(stat.size, bytes)
+        memory.write(offset, bytes)
+        offset += 8
+
+        # atim
+        IO::ByteFormat::LittleEndian.encode(stat.atim, bytes)
+        memory.write(offset, bytes)
+        offset += 8
+
+        # mtim
+        IO::ByteFormat::LittleEndian.encode(stat.mtim, bytes)
+        memory.write(offset, bytes)
+        offset += 8
+
+        # ctim
+        IO::ByteFormat::LittleEndian.encode(stat.ctim, bytes)
+        memory.write(offset, bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # fd_fdstat_get: Get file descriptor stats (i32, i32) -> i32
+      fd_fdstat_get_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_fdstat_get", fd_fdstat_get_type) do |args|
+        fd = args[0].as_i32
+        buf_ptr = args[1].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Get file descriptor from filesystem table
+        fd_obj = wasi.filesystem.get(fd.to_u32)
+        unless fd_obj
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        # Write fdstat structure (24 bytes)
+        offset = buf_ptr.to_u32
+
+        # fs_filetype (u8)
+        memory.write(offset, Bytes[fd_obj.descriptor_type.value])
+        offset += 1
+
+        # fs_flags (u16) - little endian
+        flags_bytes = Bytes.new(2)
+        IO::ByteFormat::LittleEndian.encode(fd_obj.flags.value.to_u16, flags_bytes)
+        memory.write(offset, flags_bytes)
+        offset += 2
+
+        # padding (5 bytes)
+        memory.write(offset, Bytes[0, 0, 0, 0, 0])
+        offset += 5
+
+        # fs_rights_base (u64) - all rights for now
+        rights_bytes = Bytes.new(8)
+        IO::ByteFormat::LittleEndian.encode(UInt64::MAX, rights_bytes)
+        memory.write(offset, rights_bytes)
+        offset += 8
+
+        # fs_rights_inheriting (u64)
+        IO::ByteFormat::LittleEndian.encode(UInt64::MAX, rights_bytes)
+        memory.write(offset, rights_bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # fd_prestat_get: Get preopen info (i32, i32) -> i32
+      fd_prestat_get_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_prestat_get", fd_prestat_get_type) do |args|
+        fd = args[0].as_i32
+        buf_ptr = args[1].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Find matching preopen
+        preopen = wasi.preopens.find { |p| p.descriptor == fd.to_u32 }
+        unless preopen
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        # Write prestat structure (8 bytes)
+        # tag (u8): 0 for dir
+        memory.write(buf_ptr.to_u32, Bytes[0, 0, 0, 0]) # tag + padding
+
+        # pr_name_len (u32)
+        len_bytes = Bytes.new(4)
+        IO::ByteFormat::LittleEndian.encode(preopen.path.bytesize.to_u32, len_bytes)
+        memory.write(buf_ptr.to_u32 + 4, len_bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # fd_prestat_dir_name: Get preopen directory name (i32, i32, i32) -> i32
+      fd_prestat_dir_name_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_prestat_dir_name", fd_prestat_dir_name_type) do |args|
+        fd = args[0].as_i32
+        path_ptr = args[1].as_i32
+        path_len = args[2].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Find matching preopen
+        preopen = wasi.preopens.find { |p| p.descriptor == fd.to_u32 }
+        unless preopen
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        # Write path (no null terminator for WASI)
+        path_bytes = preopen.path.to_slice
+        max_len = [path_bytes.size, path_len].min
+        memory.write(path_ptr.to_u32, path_bytes[0, max_len])
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # path_open: Open file by path - simplified version (i32, i32, i32, i32, i32, i64, i64, i32, i32) -> i32
+      path_open_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32,
+                 ValueType::I32, ValueType::I64, ValueType::I64, ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "path_open", path_open_type) do |args|
+        dirfd = args[0].as_i32
+        dirflags = args[1].as_i32
+        path_ptr = args[2].as_i32
+        path_len = args[3].as_i32
+        oflags = args[4].as_i32
+        fs_rights_base = args[5].as_i64
+        fs_rights_inheriting = args[6].as_i64
+        fdflags = args[7].as_i32
+        fd_ptr = args[8].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Read path
+        path_bytes = Bytes.new(path_len)
+        memory.read(path_ptr.to_u32, path_bytes)
+        path = String.new(path_bytes)
+
+        # Convert WASI oflags to OpenFlags
+        open_flags = WASI::Filesystem::OpenFlags::None
+        open_flags |= WASI::Filesystem::OpenFlags::Create if (oflags & 0x01) != 0
+        open_flags |= WASI::Filesystem::OpenFlags::Directory if (oflags & 0x02) != 0
+        open_flags |= WASI::Filesystem::OpenFlags::Exclusive if (oflags & 0x04) != 0
+        open_flags |= WASI::Filesystem::OpenFlags::Truncate if (oflags & 0x08) != 0
+
+        result = wasi.open_file(path, open_flags)
+        next [Runtime::Value.i32(result.unwrap_err.value.to_i32)] if result.err?
+
+        fd = result.unwrap
+
+        # Write fd
+        fd_bytes = Bytes.new(4)
+        IO::ByteFormat::LittleEndian.encode(fd, fd_bytes)
+        memory.write(fd_ptr.to_u32, fd_bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # path_filestat_get: Get file stats by path (i32, i32, i32, i32, i32) -> i32
+      path_filestat_get_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "path_filestat_get", path_filestat_get_type) do |args|
+        dirfd = args[0].as_i32
+        flags = args[1].as_i32
+        path_ptr = args[2].as_i32
+        path_len = args[3].as_i32
+        buf_ptr = args[4].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Read path
+        path_bytes = Bytes.new(path_len)
+        memory.read(path_ptr.to_u32, path_bytes)
+        path = String.new(path_bytes)
+
+        result = wasi.path_filestat_get(path)
+        next [Runtime::Value.i32(result.unwrap_err.value.to_i32)] if result.err?
+
+        stat = result.unwrap
+
+        # Write filestat (same as fd_filestat_get)
+        offset = buf_ptr.to_u32
+        bytes = Bytes.new(8)
+
+        IO::ByteFormat::LittleEndian.encode(stat.dev, bytes)
+        memory.write(offset, bytes)
+        offset += 8
+
+        IO::ByteFormat::LittleEndian.encode(stat.ino, bytes)
+        memory.write(offset, bytes)
+        offset += 8
+
+        memory.write(offset, Bytes[stat.file_type.value, 0, 0, 0, 0, 0, 0, 0])
+        offset += 8
+
+        IO::ByteFormat::LittleEndian.encode(stat.nlink, bytes)
+        memory.write(offset, bytes)
+        offset += 8
+
+        IO::ByteFormat::LittleEndian.encode(stat.size, bytes)
+        memory.write(offset, bytes)
+        offset += 8
+
+        IO::ByteFormat::LittleEndian.encode(stat.atim, bytes)
+        memory.write(offset, bytes)
+        offset += 8
+
+        IO::ByteFormat::LittleEndian.encode(stat.mtim, bytes)
+        memory.write(offset, bytes)
+        offset += 8
+
+        IO::ByteFormat::LittleEndian.encode(stat.ctim, bytes)
+        memory.write(offset, bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # path_create_directory: Create directory (i32, i32, i32) -> i32
+      path_create_directory_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "path_create_directory", path_create_directory_type) do |args|
+        dirfd = args[0].as_i32
+        path_ptr = args[1].as_i32
+        path_len = args[2].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Read path
+        path_bytes = Bytes.new(path_len)
+        memory.read(path_ptr.to_u32, path_bytes)
+        path = String.new(path_bytes)
+
+        result = wasi.path_create_directory(path)
+        result.ok? ? [Runtime::Value.i32(0)] : [Runtime::Value.i32(result.unwrap_err.value.to_i32)]
+      end
+
+      # path_remove_directory: Remove directory (i32, i32, i32) -> i32
+      path_remove_directory_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "path_remove_directory", path_remove_directory_type) do |args|
+        dirfd = args[0].as_i32
+        path_ptr = args[1].as_i32
+        path_len = args[2].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Read path
+        path_bytes = Bytes.new(path_len)
+        memory.read(path_ptr.to_u32, path_bytes)
+        path = String.new(path_bytes)
+
+        result = wasi.path_remove_directory(path)
+        result.ok? ? [Runtime::Value.i32(0)] : [Runtime::Value.i32(result.unwrap_err.value.to_i32)]
+      end
+
+      # path_unlink_file: Delete file (i32, i32, i32) -> i32
+      path_unlink_file_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "path_unlink_file", path_unlink_file_type) do |args|
+        dirfd = args[0].as_i32
+        path_ptr = args[1].as_i32
+        path_len = args[2].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Read path
+        path_bytes = Bytes.new(path_len)
+        memory.read(path_ptr.to_u32, path_bytes)
+        path = String.new(path_bytes)
+
+        result = wasi.path_unlink_file(path)
+        result.ok? ? [Runtime::Value.i32(0)] : [Runtime::Value.i32(result.unwrap_err.value.to_i32)]
+      end
+
+      # path_rename: Rename file or directory (i32, i32, i32, i32, i32, i32) -> i32
+      path_rename_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32, ValueType::I32,
+                 ValueType::I32, ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "path_rename", path_rename_type) do |args|
+        old_dirfd = args[0].as_i32
+        old_path_ptr = args[1].as_i32
+        old_path_len = args[2].as_i32
+        new_dirfd = args[3].as_i32
+        new_path_ptr = args[4].as_i32
+        new_path_len = args[5].as_i32
+
+        memory = store.memory(0_u32)
+
+        # Read old path
+        old_path_bytes = Bytes.new(old_path_len)
+        memory.read(old_path_ptr.to_u32, old_path_bytes)
+        old_path = String.new(old_path_bytes)
+
+        # Read new path
+        new_path_bytes = Bytes.new(new_path_len)
+        memory.read(new_path_ptr.to_u32, new_path_bytes)
+        new_path = String.new(new_path_bytes)
+
+        result = wasi.path_rename(old_path, new_path)
+        result.ok? ? [Runtime::Value.i32(0)] : [Runtime::Value.i32(result.unwrap_err.value.to_i32)]
+      end
+
+      # sock_accept: Accept a connection (i32, i32, i32, i32) -> i32
+      # Note: Socket support in Preview 1 requires file descriptor refactoring.
+      # Use Preview 2 wasi:sockets interfaces for full socket support.
+      sock_accept_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "sock_accept", sock_accept_type) do |args|
+        # Return ENOSYS (52) - function not supported
+        # Full socket support available via WASI Preview 2 interfaces
+        [Runtime::Value.i32(52)]
+      end
+
+      # sock_recv: Receive from socket (i32, i32, i32, i32, i32, i32) -> i32
+      sock_recv_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "sock_recv", sock_recv_type) do |args|
+        # Return ENOSYS (52) - function not supported
+        [Runtime::Value.i32(52)]
+      end
+
+      # sock_send: Send to socket (i32, i32, i32, i32, i32) -> i32
+      sock_send_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "sock_send", sock_send_type) do |args|
+        # Return ENOSYS (52) - function not supported
+        [Runtime::Value.i32(52)]
+      end
+
+      # sock_shutdown: Shutdown socket (i32, i32) -> i32
+      sock_shutdown_type = FuncType.new(
+        params: [ValueType::I32, ValueType::I32],
+        results: [ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "sock_shutdown", sock_shutdown_type) do |args|
+        # Return ENOSYS (52) - function not supported
+        [Runtime::Value.i32(52)]
+      end
     end
   end
 end

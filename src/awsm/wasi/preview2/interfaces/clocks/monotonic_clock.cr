@@ -28,18 +28,23 @@ module Awsm::WASI::Preview2
 
         # Subscribe to an instant in time
         # This would be used with wasi:io/poll for async operations
-        # For now, this is a stub that would need poll integration
-        def self.subscribe_instant(when_instant : Instant) : UInt32
-          # TODO: Implement subscription mechanism for poll
-          # This would return a pollable handle
-          raise "Monotonic clock subscriptions not yet implemented"
+        # Returns a pollable handle that becomes ready at the specified time
+        # Note: The context must track this subscription
+        def self.subscribe_instant(ctx : Context, when_instant : Instant) : UInt32
+          handle = ctx.allocate_pollable_handle
+          subscription = ClockSubscription.subscribe_instant(when_instant, handle)
+          ctx.register_clock_subscription(handle, subscription)
+          handle
         end
 
         # Subscribe to a duration from now
         # This would be used with wasi:io/poll for async operations
-        def self.subscribe_duration(duration : Duration) : UInt32
-          # TODO: Implement subscription mechanism for poll
-          raise "Monotonic clock subscriptions not yet implemented"
+        # Returns a pollable handle that becomes ready after the specified duration
+        def self.subscribe_duration(ctx : Context, duration : Duration) : UInt32
+          handle = ctx.allocate_pollable_handle
+          subscription = ClockSubscription.subscribe_duration(duration, handle)
+          ctx.register_clock_subscription(handle, subscription)
+          handle
         end
       end
     end
