@@ -220,6 +220,421 @@ module Awsm::AST
 
     # Multi-byte opcodes (prefix 0xFC)
     # These will be handled specially in the parser
+
+    # Convert opcode to WAT text format name
+    def to_name : String
+      case self
+      # Control instructions
+      when Unreachable  then "unreachable"
+      when Nop          then "nop"
+      when Block        then "block"
+      when Loop         then "loop"
+      when If           then "if"
+      when Else         then "else"
+      when End          then "end"
+      when Br           then "br"
+      when BrIf         then "br_if"
+      when BrTable      then "br_table"
+      when Return       then "return"
+      when Call         then "call"
+      when CallIndirect then "call_indirect"
+        # Parametric instructions
+      when Drop        then "drop"
+      when Select      then "select"
+      when SelectTyped then "select"
+        # Variable instructions
+      when LocalGet  then "local.get"
+      when LocalSet  then "local.set"
+      when LocalTee  then "local.tee"
+      when GlobalGet then "global.get"
+      when GlobalSet then "global.set"
+        # Table instructions
+      when TableGet then "table.get"
+      when TableSet then "table.set"
+        # Memory instructions
+      when I32Load    then "i32.load"
+      when I64Load    then "i64.load"
+      when F32Load    then "f32.load"
+      when F64Load    then "f64.load"
+      when I32Load8S  then "i32.load8_s"
+      when I32Load8U  then "i32.load8_u"
+      when I32Load16S then "i32.load16_s"
+      when I32Load16U then "i32.load16_u"
+      when I64Load8S  then "i64.load8_s"
+      when I64Load8U  then "i64.load8_u"
+      when I64Load16S then "i64.load16_s"
+      when I64Load16U then "i64.load16_u"
+      when I64Load32S then "i64.load32_s"
+      when I64Load32U then "i64.load32_u"
+      when I32Store   then "i32.store"
+      when I64Store   then "i64.store"
+      when F32Store   then "f32.store"
+      when F64Store   then "f64.store"
+      when I32Store8  then "i32.store8"
+      when I32Store16 then "i32.store16"
+      when I64Store8  then "i64.store8"
+      when I64Store16 then "i64.store16"
+      when I64Store32 then "i64.store32"
+      when MemorySize then "memory.size"
+      when MemoryGrow then "memory.grow"
+        # Numeric constants
+      when I32Const then "i32.const"
+      when I64Const then "i64.const"
+      when F32Const then "f32.const"
+      when F64Const then "f64.const"
+        # i32 comparisons
+      when I32Eqz then "i32.eqz"
+      when I32Eq  then "i32.eq"
+      when I32Ne  then "i32.ne"
+      when I32LtS then "i32.lt_s"
+      when I32LtU then "i32.lt_u"
+      when I32GtS then "i32.gt_s"
+      when I32GtU then "i32.gt_u"
+      when I32LeS then "i32.le_s"
+      when I32LeU then "i32.le_u"
+      when I32GeS then "i32.ge_s"
+      when I32GeU then "i32.ge_u"
+        # i64 comparisons
+      when I64Eqz then "i64.eqz"
+      when I64Eq  then "i64.eq"
+      when I64Ne  then "i64.ne"
+      when I64LtS then "i64.lt_s"
+      when I64LtU then "i64.lt_u"
+      when I64GtS then "i64.gt_s"
+      when I64GtU then "i64.gt_u"
+      when I64LeS then "i64.le_s"
+      when I64LeU then "i64.le_u"
+      when I64GeS then "i64.ge_s"
+      when I64GeU then "i64.ge_u"
+        # f32 comparisons
+      when F32Eq then "f32.eq"
+      when F32Ne then "f32.ne"
+      when F32Lt then "f32.lt"
+      when F32Gt then "f32.gt"
+      when F32Le then "f32.le"
+      when F32Ge then "f32.ge"
+        # f64 comparisons
+      when F64Eq then "f64.eq"
+      when F64Ne then "f64.ne"
+      when F64Lt then "f64.lt"
+      when F64Gt then "f64.gt"
+      when F64Le then "f64.le"
+      when F64Ge then "f64.ge"
+        # i32 arithmetic
+      when I32Clz    then "i32.clz"
+      when I32Ctz    then "i32.ctz"
+      when I32Popcnt then "i32.popcnt"
+      when I32Add    then "i32.add"
+      when I32Sub    then "i32.sub"
+      when I32Mul    then "i32.mul"
+      when I32DivS   then "i32.div_s"
+      when I32DivU   then "i32.div_u"
+      when I32RemS   then "i32.rem_s"
+      when I32RemU   then "i32.rem_u"
+      when I32And    then "i32.and"
+      when I32Or     then "i32.or"
+      when I32Xor    then "i32.xor"
+      when I32Shl    then "i32.shl"
+      when I32ShrS   then "i32.shr_s"
+      when I32ShrU   then "i32.shr_u"
+      when I32Rotl   then "i32.rotl"
+      when I32Rotr   then "i32.rotr"
+        # i64 arithmetic
+      when I64Clz    then "i64.clz"
+      when I64Ctz    then "i64.ctz"
+      when I64Popcnt then "i64.popcnt"
+      when I64Add    then "i64.add"
+      when I64Sub    then "i64.sub"
+      when I64Mul    then "i64.mul"
+      when I64DivS   then "i64.div_s"
+      when I64DivU   then "i64.div_u"
+      when I64RemS   then "i64.rem_s"
+      when I64RemU   then "i64.rem_u"
+      when I64And    then "i64.and"
+      when I64Or     then "i64.or"
+      when I64Xor    then "i64.xor"
+      when I64Shl    then "i64.shl"
+      when I64ShrS   then "i64.shr_s"
+      when I64ShrU   then "i64.shr_u"
+      when I64Rotl   then "i64.rotl"
+      when I64Rotr   then "i64.rotr"
+        # f32 arithmetic
+      when F32Abs      then "f32.abs"
+      when F32Neg      then "f32.neg"
+      when F32Ceil     then "f32.ceil"
+      when F32Floor    then "f32.floor"
+      when F32Trunc    then "f32.trunc"
+      when F32Nearest  then "f32.nearest"
+      when F32Sqrt     then "f32.sqrt"
+      when F32Add      then "f32.add"
+      when F32Sub      then "f32.sub"
+      when F32Mul      then "f32.mul"
+      when F32Div      then "f32.div"
+      when F32Min      then "f32.min"
+      when F32Max      then "f32.max"
+      when F32Copysign then "f32.copysign"
+        # f64 arithmetic
+      when F64Abs      then "f64.abs"
+      when F64Neg      then "f64.neg"
+      when F64Ceil     then "f64.ceil"
+      when F64Floor    then "f64.floor"
+      when F64Trunc    then "f64.trunc"
+      when F64Nearest  then "f64.nearest"
+      when F64Sqrt     then "f64.sqrt"
+      when F64Add      then "f64.add"
+      when F64Sub      then "f64.sub"
+      when F64Mul      then "f64.mul"
+      when F64Div      then "f64.div"
+      when F64Min      then "f64.min"
+      when F64Max      then "f64.max"
+      when F64Copysign then "f64.copysign"
+        # Conversions
+      when I32WrapI64        then "i32.wrap_i64"
+      when I32TruncF32S      then "i32.trunc_f32_s"
+      when I32TruncF32U      then "i32.trunc_f32_u"
+      when I32TruncF64S      then "i32.trunc_f64_s"
+      when I32TruncF64U      then "i32.trunc_f64_u"
+      when I64ExtendI32S     then "i64.extend_i32_s"
+      when I64ExtendI32U     then "i64.extend_i32_u"
+      when I64TruncF32S      then "i64.trunc_f32_s"
+      when I64TruncF32U      then "i64.trunc_f32_u"
+      when I64TruncF64S      then "i64.trunc_f64_s"
+      when I64TruncF64U      then "i64.trunc_f64_u"
+      when F32ConvertI32S    then "f32.convert_i32_s"
+      when F32ConvertI32U    then "f32.convert_i32_u"
+      when F32ConvertI64S    then "f32.convert_i64_s"
+      when F32ConvertI64U    then "f32.convert_i64_u"
+      when F32DemoteF64      then "f32.demote_f64"
+      when F64ConvertI32S    then "f64.convert_i32_s"
+      when F64ConvertI32U    then "f64.convert_i32_u"
+      when F64ConvertI64S    then "f64.convert_i64_s"
+      when F64ConvertI64U    then "f64.convert_i64_u"
+      when F64PromoteF32     then "f64.promote_f32"
+      when I32ReinterpretF32 then "i32.reinterpret_f32"
+      when I64ReinterpretF64 then "i64.reinterpret_f64"
+      when F32ReinterpretI32 then "f32.reinterpret_i32"
+      when F64ReinterpretI64 then "f64.reinterpret_i64"
+        # Sign extension
+      when I32Extend8S  then "i32.extend8_s"
+      when I32Extend16S then "i32.extend16_s"
+      when I64Extend8S  then "i64.extend8_s"
+      when I64Extend16S then "i64.extend16_s"
+      when I64Extend32S then "i64.extend32_s"
+        # Reference types
+      when RefNull   then "ref.null"
+      when RefIsNull then "ref.is_null"
+      when RefFunc   then "ref.func"
+      else
+        raise "Unknown opcode: #{self}"
+      end
+    end
+
+    # Parse WAT text format name to opcode
+    def self.from_name(name : String) : Opcode?
+      case name
+      # Control instructions
+      when "unreachable"   then Unreachable
+      when "nop"           then Nop
+      when "block"         then Block
+      when "loop"          then Loop
+      when "if"            then If
+      when "else"          then Else
+      when "end"           then End
+      when "br"            then Br
+      when "br_if"         then BrIf
+      when "br_table"      then BrTable
+      when "return"        then Return
+      when "call"          then Call
+      when "call_indirect" then CallIndirect
+        # Parametric instructions
+      when "drop"   then Drop
+      when "select" then Select
+        # Variable instructions
+      when "local.get"  then LocalGet
+      when "local.set"  then LocalSet
+      when "local.tee"  then LocalTee
+      when "global.get" then GlobalGet
+      when "global.set" then GlobalSet
+        # Table instructions
+      when "table.get" then TableGet
+      when "table.set" then TableSet
+        # Memory instructions
+      when "i32.load"     then I32Load
+      when "i64.load"     then I64Load
+      when "f32.load"     then F32Load
+      when "f64.load"     then F64Load
+      when "i32.load8_s"  then I32Load8S
+      when "i32.load8_u"  then I32Load8U
+      when "i32.load16_s" then I32Load16S
+      when "i32.load16_u" then I32Load16U
+      when "i64.load8_s"  then I64Load8S
+      when "i64.load8_u"  then I64Load8U
+      when "i64.load16_s" then I64Load16S
+      when "i64.load16_u" then I64Load16U
+      when "i64.load32_s" then I64Load32S
+      when "i64.load32_u" then I64Load32U
+      when "i32.store"    then I32Store
+      when "i64.store"    then I64Store
+      when "f32.store"    then F32Store
+      when "f64.store"    then F64Store
+      when "i32.store8"   then I32Store8
+      when "i32.store16"  then I32Store16
+      when "i64.store8"   then I64Store8
+      when "i64.store16"  then I64Store16
+      when "i64.store32"  then I64Store32
+      when "memory.size"  then MemorySize
+      when "memory.grow"  then MemoryGrow
+        # Numeric constants
+      when "i32.const" then I32Const
+      when "i64.const" then I64Const
+      when "f32.const" then F32Const
+      when "f64.const" then F64Const
+        # i32 comparisons
+      when "i32.eqz"  then I32Eqz
+      when "i32.eq"   then I32Eq
+      when "i32.ne"   then I32Ne
+      when "i32.lt_s" then I32LtS
+      when "i32.lt_u" then I32LtU
+      when "i32.gt_s" then I32GtS
+      when "i32.gt_u" then I32GtU
+      when "i32.le_s" then I32LeS
+      when "i32.le_u" then I32LeU
+      when "i32.ge_s" then I32GeS
+      when "i32.ge_u" then I32GeU
+        # i64 comparisons
+      when "i64.eqz"  then I64Eqz
+      when "i64.eq"   then I64Eq
+      when "i64.ne"   then I64Ne
+      when "i64.lt_s" then I64LtS
+      when "i64.lt_u" then I64LtU
+      when "i64.gt_s" then I64GtS
+      when "i64.gt_u" then I64GtU
+      when "i64.le_s" then I64LeS
+      when "i64.le_u" then I64LeU
+      when "i64.ge_s" then I64GeS
+      when "i64.ge_u" then I64GeU
+        # f32 comparisons
+      when "f32.eq" then F32Eq
+      when "f32.ne" then F32Ne
+      when "f32.lt" then F32Lt
+      when "f32.gt" then F32Gt
+      when "f32.le" then F32Le
+      when "f32.ge" then F32Ge
+        # f64 comparisons
+      when "f64.eq" then F64Eq
+      when "f64.ne" then F64Ne
+      when "f64.lt" then F64Lt
+      when "f64.gt" then F64Gt
+      when "f64.le" then F64Le
+      when "f64.ge" then F64Ge
+        # i32 arithmetic
+      when "i32.clz"    then I32Clz
+      when "i32.ctz"    then I32Ctz
+      when "i32.popcnt" then I32Popcnt
+      when "i32.add"    then I32Add
+      when "i32.sub"    then I32Sub
+      when "i32.mul"    then I32Mul
+      when "i32.div_s"  then I32DivS
+      when "i32.div_u"  then I32DivU
+      when "i32.rem_s"  then I32RemS
+      when "i32.rem_u"  then I32RemU
+      when "i32.and"    then I32And
+      when "i32.or"     then I32Or
+      when "i32.xor"    then I32Xor
+      when "i32.shl"    then I32Shl
+      when "i32.shr_s"  then I32ShrS
+      when "i32.shr_u"  then I32ShrU
+      when "i32.rotl"   then I32Rotl
+      when "i32.rotr"   then I32Rotr
+        # i64 arithmetic
+      when "i64.clz"    then I64Clz
+      when "i64.ctz"    then I64Ctz
+      when "i64.popcnt" then I64Popcnt
+      when "i64.add"    then I64Add
+      when "i64.sub"    then I64Sub
+      when "i64.mul"    then I64Mul
+      when "i64.div_s"  then I64DivS
+      when "i64.div_u"  then I64DivU
+      when "i64.rem_s"  then I64RemS
+      when "i64.rem_u"  then I64RemU
+      when "i64.and"    then I64And
+      when "i64.or"     then I64Or
+      when "i64.xor"    then I64Xor
+      when "i64.shl"    then I64Shl
+      when "i64.shr_s"  then I64ShrS
+      when "i64.shr_u"  then I64ShrU
+      when "i64.rotl"   then I64Rotl
+      when "i64.rotr"   then I64Rotr
+        # f32 arithmetic
+      when "f32.abs"      then F32Abs
+      when "f32.neg"      then F32Neg
+      when "f32.ceil"     then F32Ceil
+      when "f32.floor"    then F32Floor
+      when "f32.trunc"    then F32Trunc
+      when "f32.nearest"  then F32Nearest
+      when "f32.sqrt"     then F32Sqrt
+      when "f32.add"      then F32Add
+      when "f32.sub"      then F32Sub
+      when "f32.mul"      then F32Mul
+      when "f32.div"      then F32Div
+      when "f32.min"      then F32Min
+      when "f32.max"      then F32Max
+      when "f32.copysign" then F32Copysign
+        # f64 arithmetic
+      when "f64.abs"      then F64Abs
+      when "f64.neg"      then F64Neg
+      when "f64.ceil"     then F64Ceil
+      when "f64.floor"    then F64Floor
+      when "f64.trunc"    then F64Trunc
+      when "f64.nearest"  then F64Nearest
+      when "f64.sqrt"     then F64Sqrt
+      when "f64.add"      then F64Add
+      when "f64.sub"      then F64Sub
+      when "f64.mul"      then F64Mul
+      when "f64.div"      then F64Div
+      when "f64.min"      then F64Min
+      when "f64.max"      then F64Max
+      when "f64.copysign" then F64Copysign
+        # Conversions
+      when "i32.wrap_i64"        then I32WrapI64
+      when "i32.trunc_f32_s"     then I32TruncF32S
+      when "i32.trunc_f32_u"     then I32TruncF32U
+      when "i32.trunc_f64_s"     then I32TruncF64S
+      when "i32.trunc_f64_u"     then I32TruncF64U
+      when "i64.extend_i32_s"    then I64ExtendI32S
+      when "i64.extend_i32_u"    then I64ExtendI32U
+      when "i64.trunc_f32_s"     then I64TruncF32S
+      when "i64.trunc_f32_u"     then I64TruncF32U
+      when "i64.trunc_f64_s"     then I64TruncF64S
+      when "i64.trunc_f64_u"     then I64TruncF64U
+      when "f32.convert_i32_s"   then F32ConvertI32S
+      when "f32.convert_i32_u"   then F32ConvertI32U
+      when "f32.convert_i64_s"   then F32ConvertI64S
+      when "f32.convert_i64_u"   then F32ConvertI64U
+      when "f32.demote_f64"      then F32DemoteF64
+      when "f64.convert_i32_s"   then F64ConvertI32S
+      when "f64.convert_i32_u"   then F64ConvertI32U
+      when "f64.convert_i64_s"   then F64ConvertI64S
+      when "f64.convert_i64_u"   then F64ConvertI64U
+      when "f64.promote_f32"     then F64PromoteF32
+      when "i32.reinterpret_f32" then I32ReinterpretF32
+      when "i64.reinterpret_f64" then I64ReinterpretF64
+      when "f32.reinterpret_i32" then F32ReinterpretI32
+      when "f64.reinterpret_i64" then F64ReinterpretI64
+        # Sign extension
+      when "i32.extend8_s"  then I32Extend8S
+      when "i32.extend16_s" then I32Extend16S
+      when "i64.extend8_s"  then I64Extend8S
+      when "i64.extend16_s" then I64Extend16S
+      when "i64.extend32_s" then I64Extend32S
+        # Reference types
+      when "ref.null"    then RefNull
+      when "ref.is_null" then RefIsNull
+      when "ref.func"    then RefFunc
+      else
+        nil
+      end
+    end
   end
 
   # Block type for structured control flow

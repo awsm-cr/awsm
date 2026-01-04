@@ -1,0 +1,329 @@
+# WASI Preview 2 Context
+# Provides access to all WASI Preview 2 interfaces
+
+require "vfs"
+
+module Awsm::WASI::Preview2
+  # Context for WASI Preview 2
+  # Manages resources and provides access to interfaces
+  class Context
+    # Stream resources
+    @input_streams : WASI::ResourceTable(Interfaces::IO::InputStream)
+    @output_streams : WASI::ResourceTable(Interfaces::IO::OutputStream)
+
+    # Filesystem resources
+    @filesystem : WASI::ResourceTable(Interfaces::Filesystem::FileDescriptor)
+    @preopens : Array(Interfaces::Filesystem::PreopenedDirectory)
+
+    # Standard stream handles
+    getter stdin_handle : UInt32
+    getter stdout_handle : UInt32
+    getter stderr_handle : UInt32
+
+    # Environment and arguments
+    getter args : Array(String)
+    getter env : Hash(String, String)
+    getter initial_cwd : String?
+    getter vfs : VFS::FileSystem
+    getter filesystem : WASI::ResourceTable(Interfaces::Filesystem::FileDescriptor)
+    getter preopens : Array(Interfaces::Filesystem::PreopenedDirectory)
+
+    def initialize(
+      @args : Array(String) = [] of String,
+      @env : Hash(String, String) = {} of String => String,
+      stdin : ::IO = STDIN,
+      stdout : ::IO = STDOUT,
+      stderr : ::IO = STDERR,
+      @initial_cwd : String? = nil,
+      vfs : VFS::FileSystem? = nil
+    )
+      # Initialize VFS (default to local filesystem)
+      @vfs = vfs || VFS.local
+      # Initialize resource tables
+      @input_streams = WASI::ResourceTable(Interfaces::IO::InputStream).new
+      @output_streams = WASI::ResourceTable(Interfaces::IO::OutputStream).new
+      @filesystem = WASI::ResourceTable(Interfaces::Filesystem::FileDescriptor).new
+      @preopens = [] of Interfaces::Filesystem::PreopenedDirectory
+
+      # Create standard streams
+      @stdin_handle = @input_streams.add(Interfaces::IO::InputStream.new(0_u32, stdin))
+      @stdout_handle = @output_streams.add(Interfaces::IO::OutputStream.new(1_u32, stdout))
+      @stderr_handle = @output_streams.add(Interfaces::IO::OutputStream.new(2_u32, stderr))
+    end
+
+    # Get an input stream by handle
+    def get_input_stream(handle : UInt32) : Interfaces::IO::InputStream?
+      @input_streams.get(handle)
+    end
+
+    # Get an output stream by handle
+    def get_output_stream(handle : UInt32) : Interfaces::IO::OutputStream?
+      @output_streams.get(handle)
+    end
+
+    # Convenience accessors for standard streams
+    def stdin : Interfaces::IO::InputStream
+      @input_streams.get(@stdin_handle).not_nil!
+    end
+
+    def stdout : Interfaces::IO::OutputStream
+      @output_streams.get(@stdout_handle).not_nil!
+    end
+
+    def stderr : Interfaces::IO::OutputStream
+      @output_streams.get(@stderr_handle).not_nil!
+    end
+
+    # Interface implementations
+    module InterfaceImpl
+      # Environment interface implementation
+      class Environment
+        def initialize(@ctx : Context)
+        end
+
+        def get_environment : Hash(String, String)
+          @ctx.env
+        end
+
+        def get_arguments : Array(String)
+          @ctx.args
+        end
+
+        def initial_cwd : String?
+          @ctx.initial_cwd
+        end
+      end
+    end
+
+    # Get environment interface
+    def environment : InterfaceImpl::Environment
+      InterfaceImpl::Environment.new(self)
+    end
+
+    # Add a preopened directory
+    def add_preopen(path : String) : WASI::Result(UInt32, WASI::Errno)
+      begin
+        # Verify the directory exists and is accessible using VFS
+        unless @vfs.provider.directory?(path)
+          return WASI::Result(UInt32, WASI::Errno).err(WASI::Errno::NoEnt)
+        end
+
+        # Create a directory descriptor
+        fd = Interfaces::Filesystem::FileDescriptor.new(
+          path,
+          Interfaces::Filesystem::DescriptorType::Directory,
+          Interfaces::Filesystem::DescriptorFlags::Read,
+          @vfs
+        )
+        handle = @filesystem.add(fd)
+
+        # Track the preopen
+        @preopens << Interfaces::Filesystem::PreopenedDirectory.new(path, handle)
+
+        WASI::Result(UInt32, WASI::Errno).ok(handle)
+      rescue ex : File::NotFoundError
+        WASI::Result(UInt32, WASI::Errno).err(WASI::Errno::NoEnt)
+      rescue ex : File::AccessDeniedError
+        WASI::Result(UInt32, WASI::Errno).err(WASI::Errno::Access)
+      rescue ex
+        WASI::Result(UInt32, WASI::Errno).err(WASI::Errno::Io)
+      end
+    end
+
+    # Open a file
+    def open_file(path : String, flags : Interfaces::Filesystem::OpenFlags, mode : Interfaces::Filesystem::Permissions = Interfaces::Filesystem::Permissions::None) : WASI::Result(UInt32, WASI::Errno)
+      begin
+        # Determine Crystal open mode from WASI flags
+        crystal_mode = ""
+        descriptor_flags = Interfaces::Filesystem::DescriptorFlags::None
+
+        if flags.includes?(Interfaces::Filesystem::OpenFlags::Create)
+          if flags.includes?(Interfaces::Filesystem::OpenFlags::Exclusive)
+            crystal_mode = "x"
+            descriptor_flags |= Interfaces::Filesystem::DescriptorFlags::Write
+          elsif flags.includes?(Interfaces::Filesystem::OpenFlags::Truncate)
+            crystal_mode = "w"
+            descriptor_flags |= Interfaces::Filesystem::DescriptorFlags::Write
+          else
+            crystal_mode = "a+"
+            descriptor_flags |= Interfaces::Filesystem::DescriptorFlags::Read | Interfaces::Filesystem::DescriptorFlags::Write
+          end
+        else
+          if flags.includes?(Interfaces::Filesystem::OpenFlags::Truncate)
+            crystal_mode = "w"
+            descriptor_flags |= Interfaces::Filesystem::DescriptorFlags::Write
+          else
+            crystal_mode = "r"
+            descriptor_flags |= Interfaces::Filesystem::DescriptorFlags::Read
+          end
+        end
+
+        # Open file using VFS
+        io = @vfs.provider.open(path, crystal_mode)
+        fd = Interfaces::Filesystem::FileDescriptor.new(io, path, descriptor_flags, @vfs)
+        handle = @filesystem.add(fd)
+
+        WASI::Result(UInt32, WASI::Errno).ok(handle)
+      rescue ex : File::NotFoundError
+        WASI::Result(UInt32, WASI::Errno).err(WASI::Errno::NoEnt)
+      rescue ex : File::AccessDeniedError
+        WASI::Result(UInt32, WASI::Errno).err(WASI::Errno::Access)
+      rescue ex : File::AlreadyExistsError
+        WASI::Result(UInt32, WASI::Errno).err(WASI::Errno::Exist)
+      rescue ex
+        WASI::Result(UInt32, WASI::Errno).err(WASI::Errno::Io)
+      end
+    end
+
+    # Open a directory
+    def open_dir(path : String) : WASI::Result(UInt32, WASI::Errno)
+      begin
+        # Verify directory exists using VFS
+        unless @vfs.provider.directory?(path)
+          return WASI::Result(UInt32, WASI::Errno).err(WASI::Errno::NoEnt)
+        end
+
+        # Create directory descriptor (no IO handle needed)
+        fd = Interfaces::Filesystem::FileDescriptor.new(
+          path,
+          Interfaces::Filesystem::DescriptorType::Directory,
+          Interfaces::Filesystem::DescriptorFlags::Read,
+          @vfs
+        )
+        handle = @filesystem.add(fd)
+
+        WASI::Result(UInt32, WASI::Errno).ok(handle)
+      rescue ex : File::NotFoundError
+        WASI::Result(UInt32, WASI::Errno).err(WASI::Errno::NoEnt)
+      rescue ex : File::AccessDeniedError
+        WASI::Result(UInt32, WASI::Errno).err(WASI::Errno::Access)
+      rescue ex
+        WASI::Result(UInt32, WASI::Errno).err(WASI::Errno::Io)
+      end
+    end
+
+    # Get file stat
+    def file_stat(fd_handle : UInt32) : WASI::Result(Interfaces::Filesystem::FileStat, WASI::Errno)
+      fd = @filesystem.get(fd_handle)
+      return WASI::Result(Interfaces::Filesystem::FileStat, WASI::Errno).err(WASI::Errno::BadF) unless fd
+      fd.stat
+    end
+
+    # Read from file descriptor
+    def file_read(fd_handle : UInt32, max_bytes : UInt64) : WASI::Result(Bytes, WASI::Errno)
+      fd = @filesystem.get(fd_handle)
+      return WASI::Result(Bytes, WASI::Errno).err(WASI::Errno::BadF) unless fd
+      fd.read(max_bytes)
+    end
+
+    # Write to file descriptor
+    def file_write(fd_handle : UInt32, data : Bytes) : WASI::Result(UInt64, WASI::Errno)
+      fd = @filesystem.get(fd_handle)
+      return WASI::Result(UInt64, WASI::Errno).err(WASI::Errno::BadF) unless fd
+      fd.write(data)
+    end
+
+    # Read directory entries
+    def read_dir(fd_handle : UInt32) : WASI::Result(Array(Interfaces::Filesystem::DirectoryEntry), WASI::Errno)
+      fd = @filesystem.get(fd_handle)
+      return WASI::Result(Array(Interfaces::Filesystem::DirectoryEntry), WASI::Errno).err(WASI::Errno::BadF) unless fd
+      fd.read_dir
+    end
+
+    # Close file descriptor
+    def close_fd(fd_handle : UInt32) : WASI::Result(Nil, WASI::Errno)
+      fd = @filesystem.remove(fd_handle)
+      return WASI::Result(Nil, WASI::Errno).err(WASI::Errno::BadF) unless fd
+      fd.close
+      WASI::Result(Nil, WASI::Errno).ok(nil)
+    end
+
+    # Builder pattern for constructing contexts
+    class Builder
+      @args : Array(String) = [] of String
+      @env : Hash(String, String) = {} of String => String
+      @stdin : ::IO = STDIN
+      @stdout : ::IO = STDOUT
+      @stderr : ::IO = STDERR
+      @initial_cwd : String? = nil
+      @vfs : VFS::FileSystem? = nil
+
+      def args(args : Array(String)) : self
+        @args = args
+        self
+      end
+
+      def env(env : Hash(String, String)) : self
+        @env = env
+        self
+      end
+
+      def inherit_env : self
+        @env = ENV.to_h
+        self
+      end
+
+      def stdin(io : ::IO) : self
+        @stdin = io
+        self
+      end
+
+      def stdout(io : ::IO) : self
+        @stdout = io
+        self
+      end
+
+      def stderr(io : ::IO) : self
+        @stderr = io
+        self
+      end
+
+      def inherit_stdio : self
+        @stdin = STDIN
+        @stdout = STDOUT
+        @stderr = STDERR
+        self
+      end
+
+      def initial_cwd(path : String) : self
+        @initial_cwd = path
+        self
+      end
+
+      # Set VFS provider (defaults to local filesystem)
+      def vfs(filesystem : VFS::FileSystem) : self
+        @vfs = filesystem
+        self
+      end
+
+      # Use local filesystem (default)
+      def local_fs : self
+        @vfs = VFS.local
+        self
+      end
+
+      # Use in-memory filesystem (isolated, safe for testing)
+      def memory_fs : self
+        @vfs = VFS.memory
+        self
+      end
+
+      def build : Context
+        Context.new(
+          args: @args,
+          env: @env,
+          stdin: @stdin,
+          stdout: @stdout,
+          stderr: @stderr,
+          initial_cwd: @initial_cwd,
+          vfs: @vfs
+        )
+      end
+    end
+
+    # Create a new builder
+    def self.build : Builder
+      Builder.new
+    end
+  end
+end

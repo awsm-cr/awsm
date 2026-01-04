@@ -44,6 +44,14 @@ module Awsm
       case @command
       when "run"
         return run_wasm
+      when "compile"
+        compile_module
+      when "disassemble"
+        disassemble_module
+      when "assemble"
+        assemble_module
+      when "component-new"
+        create_component
       when "parse-wit"
         parse_wit
       when "parse-component"
@@ -140,6 +148,10 @@ module Awsm
 
       Commands:
         run                 Execute a WebAssembly module
+        compile             Parse and re-encode a WASM module (validates roundtrip)
+        disassemble         Convert WASM binary to WAT text format
+        assemble            Convert WAT text to WASM binary format
+        component-new       Wrap a core WASM module in a component
         parse-wit           Parse a WIT file and display the AST
         parse-component     Parse a component binary
         validate            Validate a component binary
@@ -159,6 +171,10 @@ module Awsm
       Examples:
         awsm run -i program.wasm arg1 arg2
         awsm run -i program.wasm --env FOO=bar --dir /tmp
+        awsm compile -i module.wasm -o module_copy.wasm
+        awsm disassemble -i module.wasm -o module.wat
+        awsm assemble -i module.wat -o module.wasm
+        awsm component-new -i module.wasm -o component.wasm
         awsm parse-wit -i my-interface.wit
         awsm parse-component -i component.wasm
         awsm validate -i component.wasm
@@ -377,6 +393,149 @@ module Awsm
       end
     end
 
+    # Compile command: Parse and re-encode a WASM module (validates roundtrip)
+    private def compile_module
+      unless input_file = @input_file
+        STDERR.puts "Error: Input file required (use -i or --input)"
+        raise EarlyExit.new(1)
+      end
+
+      unless File.exists?(input_file)
+        STDERR.puts "Error: File not found: #{input_file}"
+        raise EarlyExit.new(1)
+      end
+
+      # Default output to same name with _compiled suffix
+      output_file = @output_file || input_file.sub(/\.wasm$/, "_compiled.wasm")
+
+      puts "Compiling: #{input_file}" if @verbose
+
+      # Read and parse
+      original_bytes = File.read(input_file).to_slice
+      puts "  Parsing binary..." if @verbose
+      module_ast = Binary::Parser.parse(original_bytes)
+
+      # Re-encode
+      puts "  Re-encoding..." if @verbose
+      encoded_bytes = Binary::Encoder.encode(module_ast)
+
+      # Verify roundtrip
+      if encoded_bytes == original_bytes
+        puts "✓ Roundtrip validation passed (byte-identical)" if @verbose
+      else
+        puts "⚠ Warning: Re-encoded bytes differ from original" if @verbose
+        puts "  Original size: #{original_bytes.size} bytes" if @verbose
+        puts "  Encoded size:  #{encoded_bytes.size} bytes" if @verbose
+      end
+
+      # Write output
+      File.write(output_file, encoded_bytes)
+      puts "Wrote: #{output_file}"
+      puts "  Size: #{encoded_bytes.size} bytes"
+    end
+
+    # Disassemble command: Convert WASM binary to WAT text
+    private def disassemble_module
+      unless input_file = @input_file
+        STDERR.puts "Error: Input file required (use -i or --input)"
+        raise EarlyExit.new(1)
+      end
+
+      unless File.exists?(input_file)
+        STDERR.puts "Error: File not found: #{input_file}"
+        raise EarlyExit.new(1)
+      end
+
+      # Default output to .wat extension
+      output_file = @output_file || input_file.sub(/\.wasm$/, ".wat")
+
+      puts "Disassembling: #{input_file}" if @verbose
+
+      # Read and parse binary
+      bytes = File.read(input_file).to_slice
+      puts "  Parsing binary..." if @verbose
+      module_ast = Binary::Parser.parse(bytes)
+
+      # Print to WAT
+      puts "  Generating WAT..." if @verbose
+      wat_text = Text::Printer.print(module_ast)
+
+      # Write output
+      File.write(output_file, wat_text)
+      puts "Wrote: #{output_file}"
+      puts "  Lines: #{wat_text.lines.size}"
+    end
+
+    # Assemble command: Convert WAT text to WASM binary
+    private def assemble_module
+      unless input_file = @input_file
+        STDERR.puts "Error: Input file required (use -i or --input)"
+        raise EarlyExit.new(1)
+      end
+
+      unless File.exists?(input_file)
+        STDERR.puts "Error: File not found: #{input_file}"
+        raise EarlyExit.new(1)
+      end
+
+      # Default output to .wasm extension
+      output_file = @output_file || input_file.sub(/\.wat$/, ".wasm")
+
+      puts "Assembling: #{input_file}" if @verbose
+
+      # Read and parse WAT
+      wat_text = File.read(input_file)
+      puts "  Parsing WAT..." if @verbose
+      module_ast = Text::Parser.parse(wat_text)
+
+      # Encode to binary
+      puts "  Encoding binary..." if @verbose
+      wasm_bytes = Binary::Encoder.encode(module_ast)
+
+      # Write output
+      File.write(output_file, wasm_bytes)
+      puts "Wrote: #{output_file}"
+      puts "  Size: #{wasm_bytes.size} bytes"
+    end
+
+    # Component-new command: Wrap a core WASM module in a component
+    private def create_component
+      unless input_file = @input_file
+        STDERR.puts "Error: Input file required (use -i or --input)"
+        raise EarlyExit.new(1)
+      end
+
+      unless File.exists?(input_file)
+        STDERR.puts "Error: File not found: #{input_file}"
+        raise EarlyExit.new(1)
+      end
+
+      # Default output to _component.wasm suffix
+      output_file = @output_file || input_file.sub(/\.wasm$/, "_component.wasm")
+
+      puts "Creating component from: #{input_file}" if @verbose
+
+      # Read the core module
+      core_module_bytes = File.read(input_file).to_slice
+
+      # Create a simple component wrapping the core module
+      # This is a minimal component with just the core module embedded
+      component = Component::ComponentAST::Component.new
+
+      # Add the core module
+      component.core_modules << core_module_bytes
+
+      # Encode the component
+      puts "  Encoding component..." if @verbose
+      component_bytes = Component::Binary::Encoder.encode(component)
+
+      # Write output
+      File.write(output_file, component_bytes)
+      puts "Wrote: #{output_file}"
+      puts "  Size: #{component_bytes.size} bytes"
+      puts "  Core module size: #{core_module_bytes.size} bytes"
+    end
+
     # Run a WASM module
     private def run_wasm : Int32
       unless input_file = @input_file
@@ -406,6 +565,29 @@ module Awsm
         return 1
       end
 
+      # Check if this is a component or core module
+      # Core module v1: bytes[4..7] = 0x01 0x00 0x00 0x00 (little-endian u32 version)
+      # Component: bytes[4] = layer byte (0x01 or 0x0d), followed by sections
+      # We can distinguish by checking if bytes[5..7] are all zeros
+      is_core_v1 = bytes.size >= 8 &&
+                   bytes[4] == 0x01 &&
+                   bytes[5] == 0x00 &&
+                   bytes[6] == 0x00 &&
+                   bytes[7] == 0x00
+
+      is_component = !is_core_v1 && bytes.size >= 5 && (bytes[4] == 0x01 || bytes[4] == 0x0d)
+
+      if is_component
+        puts "Detected component format" if @verbose
+        return run_component(bytes)
+      else
+        puts "Detected core module format" if @verbose
+        return run_core_module(bytes)
+      end
+    end
+
+    # Run a core WASM module with WASI Preview 1
+    private def run_core_module(bytes : Bytes) : Int32
       # Create WASI context with args, env, and preopens
       wasi = WASI::Context.new(
         args: @wasm_args.empty? ? nil : @wasm_args,
@@ -457,11 +639,115 @@ module Awsm
             return 1
           end
         end
-      rescue ex : WASI::CLI::Exit::ExitException
+      rescue ex : WASI::CLI::ExitException
         # WASI exit was called
         return ex.code
       rescue ex : Exception
         STDERR.puts "Error executing WASM module: #{ex.message}"
+        STDERR.puts ex.backtrace.join("\n") if @verbose
+        return 1
+      end
+    end
+
+    # Run a WASM component with WASI Preview 2
+    # Setup WASI Preview 2 imports as host functions
+    # This binds the Preview 2 context to the core module
+    private def setup_preview2_imports(linker : Runtime::Linker, store : Runtime::Store, wasi : WASI::Preview2::Context)
+      # For now, we don't have any Preview 2 imports to bind
+      # Core modules inside components don't directly import WASI Preview 2 interfaces
+      # Instead, the component layer handles the canonical ABI
+      # So for a simple wrapped module with no imports, this is a no-op
+
+      # When we have proper canonical ABI adapters, we'll bind:
+      # - Memory allocation functions
+      # - Canonical lift/lower functions
+      # - Interface method implementations
+    end
+
+    private def run_component(bytes : Bytes) : Int32
+      # Create WASI Preview 2 context with builder pattern
+      wasi = WASI::Preview2::Context.build
+        .args(@wasm_args)
+        .env(@env_vars.empty? ? {} of String => String : @env_vars)
+        .inherit_stdio
+        .build
+
+      puts "WASI Preview 2 context created" if @verbose
+      puts "  Args: #{@wasm_args.inspect}" if @verbose && !@wasm_args.empty?
+      puts "  Env vars: #{@env_vars.size}" if @verbose && !@env_vars.empty?
+
+      begin
+        # Parse component
+        component = Component::Binary::Parser.new(bytes).parse
+        puts "Parsed component with #{component.core_modules.size} core module(s)" if @verbose
+
+        # Extract and run the first core module
+        # For simple components, this is just a wrapped core module
+        if component.core_modules.empty?
+          STDERR.puts "Error: Component has no core modules to execute"
+          return 1
+        end
+
+        core_module_bytes = component.core_modules[0]
+        puts "Extracted core module (#{core_module_bytes.size} bytes)" if @verbose
+
+        # Parse the core module
+        mod = Binary::Parser.parse(core_module_bytes)
+        puts "Parsed core module" if @verbose
+
+        # Create a store and linker
+        store = Runtime::Store.new
+        linker = Runtime::Linker.new
+
+        # Bind WASI Preview 2 interfaces to the module
+        # For now, we'll use a hybrid approach:
+        # - If the module has Preview 1 imports (wasi_snapshot_preview1), use Preview 1
+        # - If it has Preview 2 imports, bind them to our Preview 2 interfaces
+
+        has_preview1_imports = mod.imports.any? { |imp| imp.module_name == "wasi_snapshot_preview1" }
+
+        if has_preview1_imports
+          # Use Preview 1 bindings (backward compatibility)
+          puts "Using WASI Preview 1 bindings for core module" if @verbose
+          wasi_p1 = WASI::Context.new(@wasm_args, @env_vars, @preopen_dirs)
+          setup_wasi_imports(linker, wasi_p1, store)
+        else
+          # Bind Preview 2 interfaces as host functions
+          puts "Using WASI Preview 2 bindings for core module" if @verbose
+          setup_preview2_imports(linker, store, wasi)
+        end
+
+        # Instantiate the module
+        instance = linker.instantiate(store, mod)
+        puts "Module instantiated" if @verbose
+
+        # Find and call the entry point
+        # Try _start first (WASI), then main, then run
+        begin
+          puts "Calling _start function" if @verbose
+          instance.call("_start", [] of Runtime::Value)
+        rescue
+          begin
+            puts "Calling main function" if @verbose
+            instance.call("main", [] of Runtime::Value)
+          rescue
+            begin
+              puts "Calling run function" if @verbose
+              instance.call("run", [] of Runtime::Value)
+            rescue ex
+              STDERR.puts "Error: No entry point found (_start, main, or run)"
+              return 1
+            end
+          end
+        end
+
+        return 0
+
+      rescue ex : WASI::Preview1::CLI::ExitException
+        # WASI exit was called (Preview 2 uses Preview 1's exception for now)
+        return ex.code
+      rescue ex : Exception
+        STDERR.puts "Error executing component: #{ex.message}"
         STDERR.puts ex.backtrace.join("\n") if @verbose
         return 1
       end
@@ -474,7 +760,7 @@ module Awsm
 
       # proc_exit: Exit the process (i32) -> ()
       linker.define_func_i32("wasi_snapshot_preview1", "proc_exit") do |code|
-        raise WASI::CLI::Exit::ExitException.new(code)
+        raise WASI::CLI::ExitException.new(code)
       end
 
       # fd_write: Write to file descriptor (i32, i32, i32, i32) -> i32
@@ -512,17 +798,17 @@ module Awsm
           data = Bytes.new(buf_len)
           memory.read(buf_ptr, data)
 
-          # Write to appropriate file descriptor
-          case fd
-          when 1 # stdout
-            STDOUT.write(data)
-            STDOUT.flush
-          when 2 # stderr
-            STDERR.write(data)
-            STDERR.flush
-          end
+          # Write to appropriate file descriptor using WASI context
+          bytes_written = case fd
+                          when 1 # stdout
+                            wasi.write_stdout(data)
+                          when 2 # stderr
+                            wasi.write_stderr(data)
+                          else
+                            0 # Unsupported fd
+                          end
 
-          total_written += buf_len
+          total_written += bytes_written.to_u32
         end
 
         # Write total bytes written to nwritten_ptr

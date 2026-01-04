@@ -1,4 +1,4 @@
-module Awsm::WASI
+module Awsm::WASI::Preview1
   # WASI error codes
   enum Errno : UInt16
     Success  =  0

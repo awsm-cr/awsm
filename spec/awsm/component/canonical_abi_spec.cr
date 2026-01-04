@@ -193,4 +193,258 @@ describe "Awsm::Component::CanonicalABI" do
       options.post_return.should eq(2)
     end
   end
+
+  describe "Lifter" do
+    it "lifts bool values" do
+      memory = Bytes[1, 0]
+      options = Awsm::Component::CanonicalABI::Options.new
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::Bool, 0_u32)
+      value.as_bool.should be_true
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::Bool, 1_u32)
+      value.as_bool.should be_false
+    end
+
+    it "lifts u8 values" do
+      memory = Bytes[42, 255]
+      options = Awsm::Component::CanonicalABI::Options.new
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::U8, 0_u32)
+      value.as_i64.should eq(42)
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::U8, 1_u32)
+      value.as_i64.should eq(255)
+    end
+
+    it "lifts s8 values" do
+      memory = Bytes[42, 0xFF]
+      options = Awsm::Component::CanonicalABI::Options.new
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::S8, 0_u32)
+      value.as_i64.should eq(42)
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::S8, 1_u32)
+      value.as_i64.should eq(-1)
+    end
+
+    it "lifts u16 values (little-endian)" do
+      memory = Bytes[0x34, 0x12] # 0x1234 = 4660
+      options = Awsm::Component::CanonicalABI::Options.new
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::U16, 0_u32)
+      value.as_i64.should eq(4660)
+    end
+
+    it "lifts u32 values (little-endian)" do
+      memory = Bytes[0x78, 0x56, 0x34, 0x12] # 0x12345678 = 305419896
+      options = Awsm::Component::CanonicalABI::Options.new
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::U32, 0_u32)
+      value.as_i64.should eq(305419896)
+    end
+
+    it "lifts u64 values (little-endian)" do
+      memory = Bytes[0x21, 0x43, 0x65, 0x87, 0x21, 0x43, 0x65, 0x87]
+      options = Awsm::Component::CanonicalABI::Options.new
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::U64, 0_u32)
+      value.as_i64.should be_a(Int64)
+    end
+
+    it "lifts f32 values" do
+      # IEEE 754: 3.14159 ≈ 0x40490FD0
+      memory = Bytes[0xD0, 0x0F, 0x49, 0x40]
+      options = Awsm::Component::CanonicalABI::Options.new
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::F32, 0_u32)
+      value.as_f.should be_close(3.14159, 0.00001)
+    end
+
+    it "lifts f64 values" do
+      # IEEE 754: 3.14159265359 ≈ 0x400921FB54442D18
+      memory = Bytes[0x18, 0x2D, 0x44, 0x54, 0xFB, 0x21, 0x09, 0x40]
+      options = Awsm::Component::CanonicalABI::Options.new
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::F64, 0_u32)
+      value.as_f.should be_close(3.14159265359, 0.00000000001)
+    end
+
+    it "lifts char values (Unicode codepoint)" do
+      # 'A' = U+0041 = 65
+      memory = Bytes[0x41, 0x00, 0x00, 0x00]
+      options = Awsm::Component::CanonicalABI::Options.new
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::Char, 0_u32)
+      value.as_s.should eq("A")
+    end
+
+    it "lifts string values (UTF-8)" do
+      # String "Hello" at offset 8
+      # Memory layout: [ptr(4 bytes)][len(4 bytes)][string bytes...]
+      string_bytes = "Hello".to_slice
+      memory = Bytes.new(20)
+      memory[0] = 0x08 # ptr = 8 (little-endian)
+      memory[4] = 0x05 # len = 5 (little-endian)
+      string_bytes.each_with_index { |b, i| memory[8 + i] = b }
+
+      options = Awsm::Component::CanonicalABI::Options.new
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      value = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::String, 0_u32)
+      value.as_s.should eq("Hello")
+    end
+
+    it "lifts resource handles" do
+      memory = Bytes[0x2A, 0x00, 0x00, 0x00] # handle = 42
+      options = Awsm::Component::CanonicalABI::Options.new
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      own_type = Awsm::Component::Binary::OwnType.new(0_u32)
+      value = lifter.lift_value(own_type, 0_u32)
+      value.as_i64.should eq(42)
+
+      borrow_type = Awsm::Component::Binary::BorrowType.new(0_u32)
+      value = lifter.lift_value(borrow_type, 0_u32)
+      value.as_i64.should eq(42)
+    end
+  end
+
+  describe "Lowerer" do
+    it "lowers bool values" do
+      memory = Bytes.new(2)
+      options = Awsm::Component::CanonicalABI::Options.new
+      lowerer = Awsm::Component::CanonicalABI::Lowerer.new(memory, options)
+
+      lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::Bool, JSON::Any.new(true), 0_u32)
+      memory[0].should eq(1)
+
+      lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::Bool, JSON::Any.new(false), 1_u32)
+      memory[1].should eq(0)
+    end
+
+    it "lowers u8 values" do
+      memory = Bytes.new(2)
+      options = Awsm::Component::CanonicalABI::Options.new
+      lowerer = Awsm::Component::CanonicalABI::Lowerer.new(memory, options)
+
+      lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::U8, JSON::Any.new(42_i64), 0_u32)
+      memory[0].should eq(42)
+
+      lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::U8, JSON::Any.new(255_i64), 1_u32)
+      memory[1].should eq(255)
+    end
+
+    it "lowers s8 values" do
+      memory = Bytes.new(2)
+      options = Awsm::Component::CanonicalABI::Options.new
+      lowerer = Awsm::Component::CanonicalABI::Lowerer.new(memory, options)
+
+      lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::S8, JSON::Any.new(42_i64), 0_u32)
+      memory[0].should eq(42)
+
+      lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::S8, JSON::Any.new(-1_i64), 1_u32)
+      memory[1].should eq(0xFF)
+    end
+
+    it "lowers u16 values (little-endian)" do
+      memory = Bytes.new(2)
+      options = Awsm::Component::CanonicalABI::Options.new
+      lowerer = Awsm::Component::CanonicalABI::Lowerer.new(memory, options)
+
+      lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::U16, JSON::Any.new(4660_i64), 0_u32) # 0x1234
+      memory[0].should eq(0x34)
+      memory[1].should eq(0x12)
+    end
+
+    it "lowers u32 values (little-endian)" do
+      memory = Bytes.new(4)
+      options = Awsm::Component::CanonicalABI::Options.new
+      lowerer = Awsm::Component::CanonicalABI::Lowerer.new(memory, options)
+
+      lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::U32, JSON::Any.new(305419896_i64), 0_u32) # 0x12345678
+      memory[0].should eq(0x78)
+      memory[1].should eq(0x56)
+      memory[2].should eq(0x34)
+      memory[3].should eq(0x12)
+    end
+
+    it "lowers u64 values (little-endian)" do
+      memory = Bytes.new(8)
+      options = Awsm::Component::CanonicalABI::Options.new
+      lowerer = Awsm::Component::CanonicalABI::Lowerer.new(memory, options)
+
+      lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::U64, JSON::Any.new(0x123456789ABCDEF0_i64), 0_u32)
+      memory[0].should eq(0xF0)
+      memory[1].should eq(0xDE)
+      memory[2].should eq(0xBC)
+      memory[3].should eq(0x9A)
+      memory[4].should eq(0x78)
+      memory[5].should eq(0x56)
+      memory[6].should eq(0x34)
+      memory[7].should eq(0x12)
+    end
+
+    it "lowers f32 values" do
+      memory = Bytes.new(4)
+      options = Awsm::Component::CanonicalABI::Options.new
+      lowerer = Awsm::Component::CanonicalABI::Lowerer.new(memory, options)
+
+      lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::F32, JSON::Any.new(3.14159), 0_u32)
+
+      # Read back and verify
+      bits = memory[0].to_u32 | (memory[1].to_u32 << 8) | (memory[2].to_u32 << 16) | (memory[3].to_u32 << 24)
+      value = pointerof(bits).as(Float32*).value
+      value.should be_close(3.14159, 0.00001)
+    end
+
+    it "lowers f64 values" do
+      memory = Bytes.new(8)
+      options = Awsm::Component::CanonicalABI::Options.new
+      lowerer = Awsm::Component::CanonicalABI::Lowerer.new(memory, options)
+
+      lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::F64, JSON::Any.new(3.14159265359), 0_u32)
+
+      # Read back and verify
+      bits_lo = memory[0].to_u32 | (memory[1].to_u32 << 8) | (memory[2].to_u32 << 16) | (memory[3].to_u32 << 24)
+      bits_hi = memory[4].to_u32 | (memory[5].to_u32 << 8) | (memory[6].to_u32 << 16) | (memory[7].to_u32 << 24)
+      bits = bits_lo.to_u64 | (bits_hi.to_u64 << 32)
+      value = pointerof(bits).as(Float64*).value
+      value.should be_close(3.14159265359, 0.00000000001)
+    end
+
+    it "lowers char values" do
+      memory = Bytes.new(4)
+      options = Awsm::Component::CanonicalABI::Options.new
+      lowerer = Awsm::Component::CanonicalABI::Lowerer.new(memory, options)
+
+      lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::Char, JSON::Any.new("A"), 0_u32)
+      memory[0].should eq(0x41) # 'A' = 65
+      memory[1].should eq(0x00)
+      memory[2].should eq(0x00)
+      memory[3].should eq(0x00)
+    end
+
+    it "lowers resource handles" do
+      memory = Bytes.new(4)
+      options = Awsm::Component::CanonicalABI::Options.new
+      lowerer = Awsm::Component::CanonicalABI::Lowerer.new(memory, options)
+
+      own_type = Awsm::Component::Binary::OwnType.new(0_u32)
+      lowerer.lower_value(own_type, JSON::Any.new(42_i64), 0_u32)
+
+      # Read back u32
+      value = memory[0].to_u32 | (memory[1].to_u32 << 8) | (memory[2].to_u32 << 16) | (memory[3].to_u32 << 24)
+      value.should eq(42)
+    end
+  end
 end

@@ -1,8 +1,9 @@
+require "vfs"
 require "./types"
-require "./resource_table"
-require "./io"
+require "../common/resource_table"
+require "../common/io"
 
-module Awsm::WASI
+module Awsm::WASI::Preview1
   # WASI filesystem interface (Preview2)
   module Filesystem
     # File descriptor type
@@ -85,36 +86,29 @@ module Awsm::WASI
     # File descriptor resource
     class FileDescriptor
       getter path : String
-      getter file : File?
-      getter dir : Dir?
+      getter io : ::IO?
       getter descriptor_type : DescriptorType
       getter flags : DescriptorFlags
+      getter vfs : VFS::FileSystem
 
-      def initialize(@path : String, @descriptor_type : DescriptorType, @flags : DescriptorFlags)
-        @file = nil
-        @dir = nil
+      def initialize(@path : String, @descriptor_type : DescriptorType, @flags : DescriptorFlags, @vfs : VFS::FileSystem)
+        @io = nil
       end
 
-      def initialize(@file : File, @path : String, @flags : DescriptorFlags)
+      def initialize(@io : ::IO, @path : String, @flags : DescriptorFlags, @vfs : VFS::FileSystem)
         @descriptor_type = DescriptorType::RegularFile
-        @dir = nil
-      end
-
-      def initialize(@dir : Dir, @path : String, @flags : DescriptorFlags)
-        @descriptor_type = DescriptorType::Directory
-        @file = nil
       end
 
       # Get file stat
       def stat : Result(FileStat, Errno)
         begin
-          info = File.info(@path)
+          vfs_info = @vfs.provider.info(@path)
           stat = FileStat.new(
-            size: info.size.to_u64,
-            atim: info.modification_time.to_unix_ns.to_u64,
-            mtim: info.modification_time.to_unix_ns.to_u64,
-            ctim: info.modification_time.to_unix_ns.to_u64,
-            file_type: crystal_file_type_to_wasi(info.type),
+            size: vfs_info.size.to_u64,
+            atim: vfs_info.modification_time.to_unix_ns.to_u64,
+            mtim: vfs_info.modification_time.to_unix_ns.to_u64,
+            ctim: vfs_info.modification_time.to_unix_ns.to_u64,
+            file_type: vfs_file_type_to_wasi(vfs_info.type),
             nlink: 1_u64,
             dev: 0_u64,
             ino: 0_u64
@@ -131,11 +125,11 @@ module Awsm::WASI
 
       # Read from file
       def read(max_bytes : UInt64) : Result(Bytes, Errno)
-        return Result(Bytes, Errno).err(Errno::BadF) unless @file
+        return Result(Bytes, Errno).err(Errno::BadF) unless @io
 
         begin
           buffer = Bytes.new(max_bytes)
-          bytes_read = @file.not_nil!.read(buffer)
+          bytes_read = @io.not_nil!.read(buffer)
           Result(Bytes, Errno).ok(buffer[0, bytes_read])
         rescue ex : ::IO::Error
           Result(Bytes, Errno).err(Errno::Io)
@@ -146,10 +140,10 @@ module Awsm::WASI
 
       # Write to file
       def write(data : Bytes) : Result(UInt64, Errno)
-        return Result(UInt64, Errno).err(Errno::BadF) unless @file
+        return Result(UInt64, Errno).err(Errno::BadF) unless @io
 
         begin
-          @file.not_nil!.write(data)
+          @io.not_nil!.write(data)
           Result(UInt64, Errno).ok(data.size.to_u64)
         rescue ex : ::IO::Error
           Result(UInt64, Errno).err(Errno::Io)
@@ -160,15 +154,19 @@ module Awsm::WASI
 
       # Read directory entries
       def read_dir : Result(Array(DirectoryEntry), Errno)
-        return Result(Array(DirectoryEntry), Errno).err(Errno::NotDir) unless @dir
+        return Result(Array(DirectoryEntry), Errno).err(Errno::NotDir) unless @descriptor_type.directory?
 
         begin
           entries = [] of DirectoryEntry
-          @dir.not_nil!.each_child do |name|
-            child_path = File.join(@path, name)
+          children = @vfs.provider.children(@path)
+          children.each do |name|
+            child_path = Path.new(@path, name).to_s
             file_type = begin
-              info = File.info(child_path)
-              crystal_file_type_to_wasi(info.type)
+              if info = @vfs.provider.info?(child_path)
+                vfs_file_type_to_wasi(info.type)
+              else
+                DescriptorType::Unknown
+              end
             rescue
               DescriptorType::Unknown
             end
@@ -186,12 +184,11 @@ module Awsm::WASI
 
       # Close the descriptor
       def close
-        @file.try &.close
-        @dir.try &.close
+        @io.try &.close
       end
 
-      # Convert Crystal File::Type to WASI DescriptorType
-      private def crystal_file_type_to_wasi(type : File::Type) : DescriptorType
+      # Convert VFS file type (File::Type) to WASI DescriptorType
+      private def vfs_file_type_to_wasi(type : File::Type) : DescriptorType
         case type
         when File::Type::File
           DescriptorType::RegularFile

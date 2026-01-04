@@ -5,12 +5,14 @@ describe "Awsm::WASI::Filesystem" do
   describe "FileDescriptor" do
     it "creates a file descriptor for a regular file" do
       File.write("spec/fixtures/test_file.txt", "test content")
+      vfs = VFS.local
 
       file = File.new("spec/fixtures/test_file.txt", "r")
       fd = Awsm::WASI::Filesystem::FileDescriptor.new(
         file,
         "spec/fixtures/test_file.txt",
-        Awsm::WASI::Filesystem::DescriptorFlags::Read
+        Awsm::WASI::Filesystem::DescriptorFlags::Read,
+        vfs
       )
 
       fd.descriptor_type.should eq(Awsm::WASI::Filesystem::DescriptorType::RegularFile)
@@ -22,12 +24,13 @@ describe "Awsm::WASI::Filesystem" do
 
     it "creates a file descriptor for a directory" do
       Dir.mkdir_p("spec/fixtures/test_dir")
+      vfs = VFS.local
 
-      dir = Dir.new("spec/fixtures/test_dir")
       fd = Awsm::WASI::Filesystem::FileDescriptor.new(
-        dir,
         "spec/fixtures/test_dir",
-        Awsm::WASI::Filesystem::DescriptorFlags::Read
+        Awsm::WASI::Filesystem::DescriptorType::Directory,
+        Awsm::WASI::Filesystem::DescriptorFlags::Read,
+        vfs
       )
 
       fd.descriptor_type.should eq(Awsm::WASI::Filesystem::DescriptorType::Directory)
@@ -38,11 +41,13 @@ describe "Awsm::WASI::Filesystem" do
 
     it "gets file stat information" do
       File.write("spec/fixtures/stat_test.txt", "test content")
+      vfs = VFS.local
 
       fd = Awsm::WASI::Filesystem::FileDescriptor.new(
         "spec/fixtures/stat_test.txt",
         Awsm::WASI::Filesystem::DescriptorType::RegularFile,
-        Awsm::WASI::Filesystem::DescriptorFlags::Read
+        Awsm::WASI::Filesystem::DescriptorFlags::Read,
+        vfs
       )
 
       result = fd.stat
@@ -57,12 +62,14 @@ describe "Awsm::WASI::Filesystem" do
 
     it "reads from a file" do
       File.write("spec/fixtures/read_test.txt", "hello world")
+      vfs = VFS.local
 
       file = File.new("spec/fixtures/read_test.txt", "r")
       fd = Awsm::WASI::Filesystem::FileDescriptor.new(
         file,
         "spec/fixtures/read_test.txt",
-        Awsm::WASI::Filesystem::DescriptorFlags::Read
+        Awsm::WASI::Filesystem::DescriptorFlags::Read,
+        vfs
       )
 
       result = fd.read(5_u64)
@@ -76,11 +83,13 @@ describe "Awsm::WASI::Filesystem" do
     end
 
     it "writes to a file" do
+      vfs = VFS.local
       file = File.new("spec/fixtures/write_test.txt", "w")
       fd = Awsm::WASI::Filesystem::FileDescriptor.new(
         file,
         "spec/fixtures/write_test.txt",
-        Awsm::WASI::Filesystem::DescriptorFlags::Write
+        Awsm::WASI::Filesystem::DescriptorFlags::Write,
+        vfs
       )
 
       data = "test data".to_slice
@@ -98,12 +107,13 @@ describe "Awsm::WASI::Filesystem" do
       Dir.mkdir_p("spec/fixtures/dir_test")
       File.write("spec/fixtures/dir_test/file1.txt", "content")
       File.write("spec/fixtures/dir_test/file2.txt", "content")
+      vfs = VFS.local
 
-      dir = Dir.new("spec/fixtures/dir_test")
       fd = Awsm::WASI::Filesystem::FileDescriptor.new(
-        dir,
         "spec/fixtures/dir_test",
-        Awsm::WASI::Filesystem::DescriptorFlags::Read
+        Awsm::WASI::Filesystem::DescriptorType::Directory,
+        Awsm::WASI::Filesystem::DescriptorFlags::Read,
+        vfs
       )
 
       result = fd.read_dir

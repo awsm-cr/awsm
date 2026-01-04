@@ -1,3 +1,4 @@
+require "json"
 require "./component_ast"
 require "./binary/type_decoder"
 
@@ -264,6 +265,255 @@ module Awsm::Component
     # Align offset to alignment boundary
     private def self.align_to(offset : Int32, alignment : Int32) : Int32
       (offset + alignment - 1) & ~(alignment - 1)
+    end
+
+    # Lift: Convert flat core values from memory to a component value
+    # Reads from linear memory and constructs a Crystal value
+    class Lifter
+      def initialize(@memory : Bytes, @options : Options)
+      end
+
+      # Lift a string from memory
+      def lift_string(ptr : UInt32, len : UInt32) : String
+        bytes = @memory[ptr, len]
+        case @options.encoding
+        when Encoding::UTF8
+          String.new(bytes)
+        when Encoding::UTF16
+          # TODO: Implement UTF-16 decoding
+          raise "UTF-16 encoding not yet implemented"
+        when Encoding::CompactUTF16
+          # TODO: Implement compact UTF-16 decoding
+          raise "Compact UTF-16 encoding not yet implemented"
+        else
+          raise "Unknown encoding: #{@options.encoding}"
+        end
+      end
+
+      # Lift a list from memory
+      def lift_list(element_type : Binary::ComponentType, ptr : UInt32, len : UInt32) : Array(JSON::Any)
+        result = [] of JSON::Any
+        element_size = CanonicalABI.size(element_type)
+        element_align = CanonicalABI.alignment(element_type)
+
+        offset = ptr
+        len.times do
+          offset = CanonicalABI.align_to(offset.to_i32, element_align).to_u32
+          element = lift_value(element_type, offset)
+          result << element
+          offset += element_size
+        end
+
+        result
+      end
+
+      # Lift a value of any component type
+      def lift_value(type : Binary::ComponentType, offset : UInt32) : JSON::Any
+        case type
+        when Binary::PrimitiveType::Bool
+          JSON::Any.new(@memory[offset] != 0)
+        when Binary::PrimitiveType::U8
+          JSON::Any.new(@memory[offset].to_i64)
+        when Binary::PrimitiveType::S8
+          JSON::Any.new(@memory[offset].unsafe_as(Int8).to_i64)
+        when Binary::PrimitiveType::U16
+          val = @memory[offset].to_u16 | (@memory[offset + 1].to_u16 << 8)
+          JSON::Any.new(val.to_i64)
+        when Binary::PrimitiveType::S16
+          val = @memory[offset].to_u16 | (@memory[offset + 1].to_u16 << 8)
+          JSON::Any.new(val.unsafe_as(Int16).to_i64)
+        when Binary::PrimitiveType::U32
+          val = read_u32(offset)
+          JSON::Any.new(val.to_i64)
+        when Binary::PrimitiveType::S32
+          val = read_u32(offset)
+          JSON::Any.new(val.unsafe_as(Int32).to_i64)
+        when Binary::PrimitiveType::U64
+          val = read_u64(offset)
+          JSON::Any.new(val.unsafe_as(Int64))
+        when Binary::PrimitiveType::S64
+          val = read_u64(offset)
+          JSON::Any.new(val.unsafe_as(Int64))
+        when Binary::PrimitiveType::F32
+          val = read_f32(offset)
+          JSON::Any.new(val.to_f64)
+        when Binary::PrimitiveType::F64
+          val = read_f64(offset)
+          JSON::Any.new(val)
+        when Binary::PrimitiveType::Char
+          codepoint = read_u32(offset)
+          JSON::Any.new(codepoint.chr.to_s)
+        when Binary::PrimitiveType::String
+          ptr = read_u32(offset)
+          len = read_u32(offset + 4)
+          JSON::Any.new(lift_string(ptr, len))
+        when Binary::ListType
+          ptr = read_u32(offset)
+          len = read_u32(offset + 4)
+          JSON::Any.new(lift_list(type.element_type, ptr, len))
+        when Binary::OwnType, Binary::BorrowType
+          handle = read_u32(offset)
+          JSON::Any.new(handle.to_i64)
+        else
+          raise "Unsupported type for lifting: #{type.class}"
+        end
+      end
+
+      private def read_u32(offset : UInt32) : UInt32
+        @memory[offset].to_u32 |
+          (@memory[offset + 1].to_u32 << 8) |
+          (@memory[offset + 2].to_u32 << 16) |
+          (@memory[offset + 3].to_u32 << 24)
+      end
+
+      private def read_u64(offset : UInt32) : UInt64
+        read_u32(offset).to_u64 | (read_u32(offset + 4).to_u64 << 32)
+      end
+
+      private def read_f32(offset : UInt32) : Float32
+        bits = read_u32(offset)
+        pointerof(bits).as(Float32*).value
+      end
+
+      private def read_f64(offset : UInt32) : Float64
+        bits = read_u64(offset)
+        pointerof(bits).as(Float64*).value
+      end
+    end
+
+    # Lower: Convert a component value to flat core values in memory
+    # Writes a Crystal value to linear memory
+    class Lowerer
+      def initialize(@memory : Bytes, @options : Options)
+      end
+
+      # Lower a string to memory
+      # Returns (ptr, len) tuple
+      def lower_string(value : String) : {UInt32, UInt32}
+        bytes = case @options.encoding
+               when Encoding::UTF8
+                 value.to_slice
+               when Encoding::UTF16
+                 # TODO: Implement UTF-16 encoding
+                 raise "UTF-16 encoding not yet implemented"
+               when Encoding::CompactUTF16
+                 # TODO: Implement compact UTF-16 encoding
+                 raise "Compact UTF-16 encoding not yet implemented"
+               else
+                 raise "Unknown encoding: #{@options.encoding}"
+               end
+
+        # Allocate memory for string (requires realloc)
+        ptr = allocate(bytes.size.to_u32, 1_u32)
+        bytes.each_with_index do |byte, i|
+          @memory[ptr + i] = byte
+        end
+
+        {ptr, bytes.size.to_u32}
+      end
+
+      # Lower a list to memory
+      # Returns (ptr, len) tuple
+      def lower_list(element_type : Binary::ComponentType, values : Array(JSON::Any)) : {UInt32, UInt32}
+        element_size = CanonicalABI.size(element_type)
+        element_align = CanonicalABI.alignment(element_type)
+        total_size = values.size * element_size
+
+        # Allocate memory for list
+        ptr = allocate(total_size.to_u32, element_align.to_u32)
+
+        offset = ptr
+        values.each do |value|
+          offset = CanonicalABI.align_to(offset.to_i32, element_align).to_u32
+          lower_value(element_type, value, offset)
+          offset += element_size
+        end
+
+        {ptr, values.size.to_u32}
+      end
+
+      # Lower a value of any component type to memory at offset
+      def lower_value(type : Binary::ComponentType, value : JSON::Any, offset : UInt32) : Nil
+        case type
+        when Binary::PrimitiveType::Bool
+          @memory[offset] = value.as_bool ? 1_u8 : 0_u8
+        when Binary::PrimitiveType::U8
+          @memory[offset] = value.as_i64.to_u8
+        when Binary::PrimitiveType::S8
+          @memory[offset] = value.as_i64.to_i8.unsafe_as(UInt8)
+        when Binary::PrimitiveType::U16
+          val = value.as_i64.to_u16
+          @memory[offset] = (val & 0xFF).to_u8
+          @memory[offset + 1] = ((val >> 8) & 0xFF).to_u8
+        when Binary::PrimitiveType::S16
+          val = value.as_i64.to_i16
+          write_u16(offset, val.unsafe_as(UInt16))
+        when Binary::PrimitiveType::U32
+          write_u32(offset, value.as_i64.to_u32)
+        when Binary::PrimitiveType::S32
+          write_u32(offset, value.as_i64.to_i32.unsafe_as(UInt32))
+        when Binary::PrimitiveType::U64
+          write_u64(offset, value.as_i64.to_u64)
+        when Binary::PrimitiveType::S64
+          write_u64(offset, value.as_i64.to_i64.unsafe_as(UInt64))
+        when Binary::PrimitiveType::F32
+          write_f32(offset, value.as_f.to_f32)
+        when Binary::PrimitiveType::F64
+          write_f64(offset, value.as_f)
+        when Binary::PrimitiveType::Char
+          codepoint = value.as_s.char_at(0).ord
+          write_u32(offset, codepoint.to_u32)
+        when Binary::PrimitiveType::String
+          ptr, len = lower_string(value.as_s)
+          write_u32(offset, ptr)
+          write_u32(offset + 4, len)
+        when Binary::ListType
+          ptr, len = lower_list(type.element_type, value.as_a)
+          write_u32(offset, ptr)
+          write_u32(offset + 4, len)
+        when Binary::OwnType, Binary::BorrowType
+          write_u32(offset, value.as_i64.to_u32)
+        else
+          raise "Unsupported type for lowering: #{type.class}"
+        end
+      end
+
+      private def write_u16(offset : UInt32, value : UInt16) : Nil
+        @memory[offset] = (value & 0xFF).to_u8
+        @memory[offset + 1] = ((value >> 8) & 0xFF).to_u8
+      end
+
+      private def write_u32(offset : UInt32, value : UInt32) : Nil
+        @memory[offset] = (value & 0xFF).to_u8
+        @memory[offset + 1] = ((value >> 8) & 0xFF).to_u8
+        @memory[offset + 2] = ((value >> 16) & 0xFF).to_u8
+        @memory[offset + 3] = ((value >> 24) & 0xFF).to_u8
+      end
+
+      private def write_u64(offset : UInt32, value : UInt64) : Nil
+        write_u32(offset, (value & 0xFFFFFFFF).to_u32)
+        write_u32(offset + 4, ((value >> 32) & 0xFFFFFFFF).to_u32)
+      end
+
+      private def write_f32(offset : UInt32, value : Float32) : Nil
+        bits = pointerof(value).as(UInt32*).value
+        write_u32(offset, bits)
+      end
+
+      private def write_f64(offset : UInt32, value : Float64) : Nil
+        bits = pointerof(value).as(UInt64*).value
+        write_u64(offset, bits)
+      end
+
+      private def allocate(size : UInt32, align : UInt32) : UInt32
+        realloc_func = @options.realloc
+        raise "No realloc function available for allocation" unless realloc_func
+
+        # Call realloc(original_ptr=0, original_size=0, alignment, new_size)
+        # This would need to invoke the actual WASM realloc function
+        # For now, raise an error as we need runtime integration
+        raise "Realloc function invocation not yet implemented"
+      end
     end
   end
 end
