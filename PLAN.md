@@ -1,587 +1,409 @@
-# AWSM Comprehensive Gap Analysis & Implementation Plan
+# AWSM Conformance & Coverage Plan (WASM + WASI)
 
-## Executive Summary
+This document replaces the previous plan and is focused on identifying and closing gaps in **spec conformance** and **test coverage** for the AWSM runtime and tooling (binary/text parsing/printing, validation, interpreter, component model, WASI Preview 1 & 2).
 
-This document captures the complete analysis of the AWSM WebAssembly runtime for spec compliance, feature completeness, and embedder ergonomics. The goal is to provide a production-ready WASM + WASI (Preview 1 & 2) execution runtime and compilation facilities.
-
-**Current Status:** ALL 6 PHASES COMPLETE (3550/3550 lines, 100%). All 633 tests passing. ✅
+It is organized as **prioritized tasks**. Each task includes: **goal**, **scope**, **acceptance criteria**, and **notes/risks**.
 
 ---
 
-## PART 1: CURRENT STATE ANALYSIS
+## 0) Guiding Principles (Read First)
 
-### 1.1 WASM Core Spec Compliance
-
-#### ✅ COMPLETE - WASM 1.0 Core Instructions
-All base opcodes implemented in `src/awsm/ast/instruction.cr`:
-- Control flow: unreachable, nop, block, loop, if/else, br, br_if, br_table, return, call, call_indirect
-- Parametric: drop, select
-- Variable: local.get/set/tee, global.get/set
-- Table: table.get, table.set
-- Memory: all load/store variants, memory.size, memory.grow
-- Numeric: all i32/i64/f32/f64 operations (const, comparisons, arithmetic, bitwise, conversions)
-- Reference: ref.null, ref.is_null, ref.func, funcref, externref
-
-#### ✅ COMPLETE - Implemented Proposals
-| Proposal | Status | Location |
-|----------|--------|----------|
-| Sign Extension Operators | ✅ COMPLETE | instruction.cr:209-214 |
-| Bulk Memory Operations (0xFC) | ✅ COMPLETE | instruction.cr:225-302, executor.cr |
-| Reference Types | ✅ COMPLETE | instruction.cr:216-219, types.cr |
-| Multi-Value Returns | ✅ COMPLETE | types.cr:69, instruction.cr:721-726 |
-| Non-Trapping Float-to-Int | ✅ COMPLETE | FcOpcode enum |
-
-#### MISSING - Unimplemented Proposals
-| Proposal | Priority | Complexity | Notes |
-|----------|----------|------------|-------|
-| **SIMD (0xFD prefix)** | HIGH | HIGH | 237+ opcodes, v128 type defined but unused |
-| **Threads/Atomics (0xFE)** | MEDIUM | HIGH | Shared memory, atomic ops |
-| **Exception Handling** | LOW | MEDIUM | try/catch/throw |
-| **Tail Calls** | LOW | LOW | return_call, return_call_indirect |
-| **Memory64** | LOW | MEDIUM | 64-bit addressing |
-| **GC Proposal** | LOW | HIGH | struct/array types |
-
-#### ✅ COMPLETE - Binary/Text Format (Phases 1-2)
-| Component | Status | Location |
-|-----------|--------|----------|
-| FC-prefix in WAT parser | ✅ COMPLETE | text/parser.cr:561-657 |
-| FC-prefix in WAT printer | ✅ COMPLETE | text/printer.cr:249-294 |
-| FC-prefix in binary encoder | ✅ COMPLETE | binary/instruction_encoder.cr:70-116 |
-| Name section decoding | PARTIAL | binary/section_parser.cr (MEDIUM priority) |
-| Hex float parsing in WAT | PARTIAL | text/parser.cr:851-858 (LOW priority) |
-
-#### ✅ COMPLETE - Validation (Phase 3)
-| Component | Status | Location |
-|-----------|--------|----------|
-| FC-prefix instruction validation | ✅ COMPLETE | validation/validator.cr:450-561 |
-| Table instruction validation | ✅ COMPLETE | validation/validator.cr:507-561 |
-| Memory alignment validation | PARTIAL | validation/validator.cr (LOW priority) |
+1. **Correctness > features**: prefer spec-correct behavior over broad but incorrect support.
+2. **Conformance is proven by tests**: prioritize integrating upstream test suites over adding more bespoke tests.
+3. **Validator is the gate**: if a feature is unsupported, it should fail validation/instantiation cleanly, with actionable errors.
+4. **No silent divergence**: avoid “best-effort” semantics that accept invalid modules or return plausible-but-wrong behavior.
+5. **Determinism and sandboxing**: WASI + runtime limits must remain deterministic and safe across platforms.
 
 ---
 
-### 1.2 WASI Preview 1 Completeness
+## 1) P0 — Spec Conformance Blockers (Highest Priority)
 
-**Location:** `src/awsm/wasi/preview1/`
+### P0.1 Integrate Official WASM Core Spec Tests (Conformance Harness)
+**Goal:** Demonstrate core spec conformance beyond internal unit tests.
 
-#### ✅ COMPLETE - Implemented (24/45 functions) - Phase 1
-| Function | Status | Location |
-|----------|--------|----------|
-| args_get, args_sizes_get | ✅ COMPLETE | cli.cr (legacy) |
-| environ_get, environ_sizes_get | ✅ COMPLETE | cli.cr (legacy) |
-| fd_write | ✅ COMPLETE | cli.cr (stdout/stderr) |
-| proc_exit | ✅ COMPLETE | cli.cr (legacy) |
-| **clock_res_get** | ✅ COMPLETE | cli.cr:951-969 |
-| **clock_time_get** | ✅ COMPLETE | cli.cr:971-1001 |
-| **random_get** | ✅ COMPLETE | cli.cr:1003-1021 |
-| **sched_yield** | ✅ COMPLETE | cli.cr:1023-1027 |
-| **fd_close** | ✅ COMPLETE | cli.cr:1029-1035 |
-| **fd_read** | ✅ COMPLETE | cli.cr:1037-1091 |
-| **fd_seek** | ✅ COMPLETE | cli.cr:1093-1127 |
-| **fd_tell** | ✅ COMPLETE | cli.cr:1129-1150 |
-| **fd_filestat_get** | ✅ COMPLETE | cli.cr:1152-1195 |
-| **fd_fdstat_get** | ✅ COMPLETE | cli.cr:1197-1252 |
-| **fd_prestat_get** | ✅ COMPLETE | cli.cr:1254-1279 |
-| **fd_prestat_dir_name** | ✅ COMPLETE | cli.cr:1281-1308 |
-| **path_open** | ✅ COMPLETE | cli.cr:1310-1363 |
-| **path_filestat_get** | ✅ COMPLETE | cli.cr:1365-1411 |
-| **path_create_directory** | ✅ COMPLETE | cli.cr:1413-1433 |
-| **path_remove_directory** | ✅ COMPLETE | cli.cr:1435-1455 |
-| **path_unlink_file** | ✅ COMPLETE | cli.cr:1457-1477 |
-| **path_rename** | ✅ COMPLETE | cli.cr:1479-1497 |
+**Scope:**
+- Add a test harness capable of executing upstream WebAssembly core spec tests (e.g., `.wast` / JSON-based harness depending on chosen suite).
+- Cover: parsing, validation, instantiation, execution semantics (trap behavior, NaN rules where applicable, edge cases).
 
-#### MISSING - Remaining Functions (21 total)
+**Acceptance Criteria:**
+- A reproducible test command runs a meaningful subset of official tests and reports pass/fail.
+- Failures are categorized (unsupported proposal vs bug).
+- CI runs the suite (or a curated subset if runtime constraints require it).
 
-**File Descriptor Functions (16):**
-- `fd_advise`, `fd_allocate`, `fd_datasync`
-- `fd_fdstat_set_flags`, `fd_fdstat_set_rights`
-- `fd_filestat_set_size`, `fd_filestat_set_times`
-- `fd_pread`, `fd_pwrite`, `fd_readdir`
-- `fd_renumber`, `fd_sync`
-
-**Path Functions (4):**
-- `path_filestat_set_times`, `path_link`
-- `path_readlink`, `path_symlink`
-
-**Misc Functions (1):**
-- `poll_oneoff` - MISSING (needed for async)
-
-**Socket Functions (4):**
-- `sock_accept`, `sock_recv`, `sock_send`, `sock_shutdown` - ALL MISSING
-
-**Note:** Infrastructure exists in context.cr for file operations, and Phase 1 added 18 critical functions.
+**Notes/Risks:**
+- Upstream test harness integration can be time-consuming; mitigate by initially supporting a curated subset and iterating.
 
 ---
 
-### 1.3 WASI Preview 2 Completeness
+### P0.2 Integrate Official WASI Test Suites (Preview 1 and/or Preview 2 as applicable)
+**Goal:** Replace “it seems to work” with “it passes standard tests”.
 
-**Location:** `src/awsm/wasi/preview2/`
+**Scope:**
+- Add testsuite integration for:
+  - WASI Preview 1 (`wasi_snapshot_preview1`)
+  - WASI Preview 2 component interfaces as implemented
 
-#### ✅ COMPLETE - Implemented Interfaces
-| Interface | Status | Location |
-|-----------|--------|----------|
-| wasi:io/streams | ✅ COMPLETE | interfaces/io/streams.cr |
-| wasi:cli/stdin | ✅ COMPLETE | interfaces/cli/stdin.cr |
-| wasi:cli/stdout | ✅ COMPLETE | interfaces/cli/stdout.cr |
-| wasi:cli/stderr | ✅ COMPLETE | interfaces/cli/stderr.cr |
-| wasi:cli/environment | ✅ COMPLETE | interfaces/cli/environment.cr |
-| wasi:cli/exit | ✅ COMPLETE | interfaces/cli/exit.cr |
-| wasi:clocks/monotonic-clock | PARTIAL | now/resolution work, subscribe stubbed |
-| wasi:clocks/wall-clock | ✅ COMPLETE | interfaces/clocks/wall_clock.cr |
-| wasi:random/random | ✅ COMPLETE | interfaces/random/random.cr |
-| wasi:filesystem/types | ✅ COMPLETE | interfaces/filesystem/types.cr |
+**Acceptance Criteria:**
+- Ability to run WASI tests in an isolated environment (VFS-based).
+- Clear reporting of missing imports/unsupported calls.
+- CI gate for a selected testsuite subset.
 
-#### MISSING - Unimplemented Interfaces
-| Interface | Priority | Phase | Notes |
-|-----------|----------|-------|-------|
-| **wasi:io/poll** | HIGH | Phase 5 | Required for async, clock subscriptions |
-| **wasi:sockets/network** | HIGH | Phase 4 | No networking at all |
-| **wasi:sockets/tcp** | HIGH | Phase 4 | " |
-| **wasi:sockets/udp** | MEDIUM | Phase 4 | " |
-| **wasi:sockets/ip-name-lookup** | MEDIUM | Phase 4 | DNS resolution |
-| **wasi:http/types** | MEDIUM | Future | HTTP support |
-| **wasi:http/incoming-handler** | MEDIUM | Future | " |
-| **wasi:http/outgoing-handler** | MEDIUM | Future | " |
-| wasi:filesystem/preopens | LOW | Future | Partial (PreopenedDirectory exists) |
+**Notes/Risks:**
+- Some WASI tests assume real OS semantics; use VFS sandbox and/or implement required behaviors.
 
 ---
 
-### 1.4 VFS Integration Status
+### P0.3 WASI Preview 1: Implement Missing High-Impact APIs (Real-World Compatibility)
+**Goal:** Enable typical WASI Preview 1 programs to run without patching.
 
-**Status: ✅ EXCELLENT**
+**Scope (prioritize):**
+1. **`poll_oneoff`**
+2. Directory iteration: **`fd_readdir`**
+3. Positioned I/O: **`fd_pread`**, **`fd_pwrite`**
+4. Sync behaviors: **`fd_sync`**, **`fd_datasync`**
+5. File allocation/advice (may be stubbed with correct errors if unsupported): **`fd_allocate`**, **`fd_advise`**
+6. Metadata mutation:
+   - **`fd_filestat_set_size`**
+   - **`fd_filestat_set_times`**
+7. Rights/flags setters:
+   - **`fd_fdstat_set_flags`**
+   - **`fd_fdstat_set_rights`**
+8. Descriptor management:
+   - **`fd_renumber`**
 
-Both Preview 1 and Preview 2 contexts use VFS consistently:
-- Builder pattern: `.local_fs`, `.memory_fs`, `.vfs(custom)`
-- All file operations go through `@vfs.provider`
-- Easy to swap filesystem providers for sandboxing
+**Acceptance Criteria:**
+- Imports resolve and behave per WASI Preview 1 spec (including error codes and rights checks).
+- Tests cover success and common error cases (bad fd, rights violations, invalid offsets).
+- Documented constraints (e.g., if `fd_advise` is a no-op, it must return correct status).
 
-```crystal
-# Example usage
-ctx = WASI::Preview2::Context.build
-  .memory_fs  # Isolated in-memory filesystem
-  .inherit_stdio
-  .build
-```
-
-**Phase 1 Note:** Fixed VFS library bug where `VirtualFile#tell` needed explicit `.to_i64` conversion.
-
----
-
-### 1.5 Embedder Ergonomics
-
-#### Strengths
-- Clean module loading: `Binary::Parser.parse(bytes)`
-- Fluent linker API with convenience methods
-- Comprehensive memory access (typed reads/writes, raw slice)
-- Rich error hierarchy with context
-- Execution limits with presets (unlimited/default/strict)
-- Builder patterns for WASI contexts
-
-#### Gaps
-| Gap | Priority | Phase | Notes |
-|-----|----------|-------|-------|
-| No high-level `Engine` class | HIGH | Phase 6 | Verbose setup required |
-| No module caching | MEDIUM | Phase 6 | Each parse creates new AST |
-| No AOT/JIT compilation | LOW | Future | Interpreter only (acknowledged) |
-| No macro-based import bindings | MEDIUM | Future | Type-safe host function DSL |
-| No user documentation | HIGH | Future | Code comments only |
-| Incomplete Canonical ABI realloc | MEDIUM | Future | Lowering allocation incomplete |
+**Notes/Risks:**
+- Rights/flags and prestat behavior are common bug sources—lean on testsuite expectations.
 
 ---
 
-### 1.6 Test Coverage
+### P0.4 WASI Preview 2: Make `wasi:io/poll` and Clock Subscriptions Spec-Meaningful (Not Spin-Wait)
+**Goal:** Ensure polling semantics are correct and not a CPU-bound busy loop.
 
-**Current:** 633 examples, 0 failures ✅
+**Scope:**
+- Replace simplistic “spin/yield” readiness loops with a correct fiber-/scheduler-aware model.
+- Ensure clock subscriptions and pollables integrate with readiness and timeouts properly.
 
-#### Well-Tested Areas
-- Binary parsing/encoding
-- Runtime execution (memory, stack, executor)
-- Component model (WIT, Canonical ABI, linking)
-- WASI contexts and VFS integration
-- Bulk memory operations
-- Execution limits/gas metering
-- ✅ **NEW:** FC-prefix instructions (parser, printer, encoder, validator)
+**Acceptance Criteria:**
+- Polling does not busy-wait under load (measurable).
+- Poll returns correct readiness sets; respects timeouts.
+- Clock subscriptions do not drift excessively and do not require constant yielding to progress.
+- Tests validate:
+  - single pollable readiness
+  - multiple pollables
+  - timeout behavior
+  - clock subscription triggering
 
-#### Gaps
-- Official WASM spec test suite NOT integrated
-- SIMD (not implemented)
-- Sockets/HTTP (not implemented)
-- Multi-threading edge cases under `-Dmt`
-- Error recovery scenarios
-
----
-
-## PART 2: IMPLEMENTATION PHASES
-
-### ✅ Phase 1: WASI Preview 1 Completion (HIGH PRIORITY)
-**Status:** ✅ COMPLETE (~500 lines)
-
-Wire existing infrastructure to linker for full wasi_snapshot_preview1 compliance.
-
-**Files Modified:**
-- ✅ `src/awsm/cli.cr` - Added 18 linker functions (lines 951-1497)
-- ✅ `src/awsm/wasi/preview1/context.cr` - Added helper methods (lines 304-420)
-- ✅ `src/awsm/wasi/preview1/filesystem.cr` - Added seek/tell methods (lines 185-216)
-- ✅ `lib/vfs/src/vfs/virtual_file.cr` - Fixed tell() type inference (line 50)
-
-**Functions Implemented:**
-1. ✅ Clock functions: `clock_res_get`, `clock_time_get`
-2. ✅ FD functions: `fd_close`, `fd_read`, `fd_seek`, `fd_tell`, `fd_filestat_get`, `fd_fdstat_get`, `fd_prestat_get`, `fd_prestat_dir_name`
-3. ✅ Path functions: `path_open`, `path_filestat_get`, `path_create_directory`, `path_remove_directory`, `path_unlink_file`, `path_rename`
-4. ✅ Misc: `random_get`, `sched_yield`
+**Notes/Risks:**
+- Crystal scheduling semantics may require careful design; keep a platform-neutral abstraction.
 
 ---
 
-### ✅ Phase 2: WAT Format Completion (HIGH PRIORITY)
-**Status:** ✅ COMPLETE (~200 lines)
+## 2) P1 — Core WASM Feature Coverage (Modern Ecosystem Compatibility)
 
-Add FC-prefix instruction support to text format.
+### P1.1 SIMD (0xFD) Support or Explicit Non-Support
+**Goal:** Address modern toolchain defaults (SIMD often enabled) and define behavior.
 
-**Files Modified:**
-- ✅ `src/awsm/text/parser.cr` - Parse FC-prefix instructions (lines 561-657)
-- ✅ `src/awsm/text/printer.cr` - Print FC-prefix instructions (lines 249-294)
-- ✅ `src/awsm/binary/instruction_encoder.cr` - Encode FC-prefix (lines 70-116)
+**Scope Options (choose one path explicitly):**
+- **Implement SIMD**: add `v128` instructions across:
+  - binary parsing/encoding
+  - text parsing/printing (WAT)
+  - validation
+  - runtime execution
+- **Or**: explicitly reject SIMD modules with a precise error at validation/parse time.
 
-**Instructions Added:**
-- ✅ memory.init, data.drop, memory.copy, memory.fill
-- ✅ table.init, elem.drop, table.copy, table.grow, table.size, table.fill
-- ✅ All saturating truncate variants (i32/i64.trunc_sat_f32/f64_s/u)
+**Acceptance Criteria (if implemented):**
+- Full opcode coverage per SIMD proposal subset targeted.
+- Pass SIMD-related upstream tests.
+- Correct lane operations and bit-exact behavior.
 
----
+**Acceptance Criteria (if rejected):**
+- Deterministic and clear error: “SIMD not supported” with opcode/context.
+- Tests confirm rejection behavior.
 
-### ✅ Phase 3: Validation Completion (MEDIUM PRIORITY)
-**Status:** ✅ COMPLETE (~150 lines)
-
-Add missing validation for FC-prefix and table instructions.
-
-**Files Modified:**
-- ✅ `src/awsm/validation/validator.cr` - Added FC validation (lines 450-561)
-
-**Validation Added:**
-- ✅ FC-prefix instruction type checking (11 new validation methods)
-- ✅ Table instruction validation (bounds checking, operand types)
-- ✅ Memory instruction validation (bounds checking, operand types)
-- ✅ Index validation for data/element segments
+**Notes/Risks:**
+- Full SIMD is large (hundreds of opcodes). Consider phased implementation or targeted subsets.
 
 ---
 
-### Phase 4: WASI Sockets with VSock Abstraction (HIGH PRIORITY)
-**Status:** ⏳ PENDING (~1800 lines)
+### P1.2 Threads/Atomics (0xFE) Support or Explicit Non-Support
+**Goal:** Prevent ambiguous behavior for shared memory and atomic ops.
 
-Implement wasi:sockets interfaces with VFS-style socket abstraction for provider flexibility.
+**Scope:**
+- Either implement:
+  - shared memories
+  - atomic load/store/RMW/CAS
+  - `memory.atomic.wait*` / `notify`
+  - validation rules for shared memory
+- Or reject with precise errors.
 
-**New shard to create: `vsock` (sibling to `vfs`)**
+**Acceptance Criteria:**
+- If implemented: pass atomics tests; ensure correct memory ordering semantics as required.
+- If rejected: validator rejects atomics/shared memory deterministically.
 
-Create `../vsock/` with provider abstraction modeling Crystal's socket types:
-
-```
-vsock/
-├── shard.yml
-├── src/
-│   ├── vsock.cr                    # Main entry, VSock module
-│   ├── vsock/
-│   │   ├── provider.cr             # Abstract provider interface
-│   │   ├── socket.cr               # Abstract Socket type
-│   │   ├── tcp_socket.cr           # TCP socket abstraction
-│   │   ├── tcp_server.cr           # TCP server abstraction
-│   │   ├── udp_socket.cr           # UDP socket abstraction
-│   │   ├── address.cr              # Address types (IP, Unix)
-│   │   ├── providers/
-│   │   │   ├── system.cr           # Real Crystal sockets (default)
-│   │   │   ├── memory.cr           # In-memory mock sockets for testing
-│   │   │   └── restricted.cr       # Sandboxed/filtered provider
-│   │   └── file_system.cr          # Optional VFS-to-VSock bridge
-└── spec/
-```
-
-**Provider interface design:**
-```crystal
-module VSock
-  abstract class Provider
-    abstract def tcp_connect(host : String, port : Int32) : TCPSocket
-    abstract def tcp_listen(host : String, port : Int32) : TCPServer
-    abstract def udp_socket : UDPSocket
-    abstract def resolve(hostname : String) : Array(Address)
-  end
-
-  def self.system : FileSystem  # Real sockets
-  def self.memory : FileSystem  # Mock/testing
-end
-```
-
-**WASI integration files:**
-- `src/awsm/wasi/preview2/interfaces/sockets/network.cr`
-- `src/awsm/wasi/preview2/interfaces/sockets/tcp.cr`
-- `src/awsm/wasi/preview2/interfaces/sockets/udp.cr`
-- `src/awsm/wasi/preview2/interfaces/sockets/ip_name_lookup.cr`
-
-**Preview 1 functions:**
-- `sock_accept`, `sock_recv`, `sock_send`, `sock_shutdown`
-
-**Context builder additions:**
-```crystal
-ctx = WASI::Preview2::Context.build
-  .vsock(VSock.memory)  # Isolated networking
-  .build
-```
-
-**Estimated scope:** ~1200 lines (vsock) + ~600 lines (WASI integration)
+**Notes/Risks:**
+- Correct atomics are difficult for an interpreter; may be deferred but must be explicit.
 
 ---
 
-### Phase 5: wasi:io/poll Implementation (MEDIUM PRIORITY)
-**Status:** ⏳ PENDING (~300 lines)
+### P1.3 Exception Handling Proposal Support or Explicit Non-Support
+**Goal:** Avoid unclear behavior for `try`, `catch`, `throw`, etc.
 
-Required for async operations and clock subscriptions.
+**Scope:**
+- Implement proper CFG and stack unwinding semantics if supported.
+- Otherwise, reject.
 
-**New files to create:**
-- `src/awsm/wasi/preview2/interfaces/io/poll.cr`
-
-**Features:**
-- Pollable resources
-- poll_list / poll_one
-- Integration with clock subscriptions and socket polling
+**Acceptance Criteria:**
+- Implemented: passes proposal tests and traps/unwinds correctly.
+- Rejected: consistent validation errors when encountering related opcodes/sections.
 
 ---
 
-### Phase 6: High-Level Embedding API with Full WASI Integration (MEDIUM PRIORITY)
-**Status:** ⏳ PENDING (~600 lines)
+### P1.4 Tail Calls Proposal Support or Explicit Non-Support
+**Goal:** Compatibility with tail-call-enabled modules.
 
-Create simplified API for embedders with automatic WASI wiring.
+**Scope:**
+- `return_call`, `return_call_indirect` in:
+  - binary parsing/encoding
+  - WAT parsing/printing
+  - validation
+  - runtime execution (no extra stack growth semantics)
 
-**New files to create:**
-- `src/awsm/engine.cr` - Main engine class
-- `src/awsm/engine/module_cache.cr` - Content-addressed module caching
-- `src/awsm/engine/wasi_config.cr` - WASI configuration helpers
-
-**Engine API design:**
-```crystal
-# Simple usage
-engine = Awsm::Engine.new
-
-# Load module (cached by content hash)
-mod = engine.load_file("program.wasm")
-mod = engine.load_bytes(wasm_bytes)
-mod = engine.load_wat("(module ...)")
-
-# Instantiate with WASI (automatic P1/P2 detection and wiring)
-instance = engine.instantiate_wasi(mod) do |config|
-  config.args(["--verbose", "input.txt"])
-  config.env({"DEBUG" => "1"})
-  config.inherit_env
-  config.stdin(my_input_io)
-  config.stdout(my_output_io)
-  config.stderr(STDERR)
-  config.vfs(VFS.memory)           # Isolated filesystem
-  config.vsock(VSock.memory)       # Isolated networking
-  config.preopen("/tmp")
-  config.preopen("/data", "/app/data")  # Guest path -> host path
-  config.limits(ExecutionLimits.strict)
-end
-
-# Execute
-result = instance.call("main")
-exit_code = instance.run  # For _start functions
-
-# Manual instantiation (no WASI)
-instance = engine.instantiate(mod) do |imports|
-  imports.function("env", "log", &->my_log(Int32))
-  imports.memory("env", "memory", my_memory)
-  imports.global("env", "counter", my_global)
-end
-```
-
-**Module caching:**
-```crystal
-# Content-addressed cache
-engine = Awsm::Engine.new(cache: Awsm::Engine::FileCache.new("/tmp/awsm-cache"))
-
-# Or in-memory cache (default)
-engine = Awsm::Engine.new(cache: Awsm::Engine::MemoryCache.new)
-
-# Cache operations
-engine.cache.clear
-engine.cache.size
-engine.cache.contains?(content_hash)
-```
-
-**WASI auto-detection:**
-- Inspects module imports for `wasi_snapshot_preview1` or component model interfaces
-- Automatically configures appropriate WASI context (P1 vs P2)
-- Links all available WASI functions
-
-**Error handling:**
-```crystal
-begin
-  instance.run
-rescue ex : Awsm::WasiExit
-  puts "Program exited with code: #{ex.code}"
-rescue ex : Awsm::GasExhausted
-  puts "Execution limit exceeded"
-rescue ex : Awsm::Trap
-  puts "Runtime trap: #{ex.message}"
-end
-```
+**Acceptance Criteria:**
+- Implemented: correct call stack behavior and results.
+- Rejected: clear validation error.
 
 ---
 
-## PART 3: IMPLEMENTATION ORDER
+### P1.5 Memory64 Support or Explicit Non-Support
+**Goal:** Prepare for 64-bit addressing or clearly reject.
 
-**Recommended order (dependency-aware):**
+**Scope:**
+- Validation gating for memory64 features.
+- Runtime memory addressing changes if implemented (major).
 
-```
-✅ Phase 1: WASI P1 Completion     (~500 lines) - COMPLETE
-    ↓
-✅ Phase 2: WAT FC-prefix          (~200 lines) - COMPLETE
-    ↓
-✅ Phase 3: Validation             (~150 lines) - COMPLETE
-    ↓
-✅ Phase 4: VSock + Sockets        (~1800 lines) - COMPLETE
-    ↓
-✅ Phase 5: wasi:io/poll           (~300 lines) - COMPLETE
-    ↓
-✅ Phase 6: Engine API             (~600 lines) - COMPLETE ✅🎉
-```
-
-**Total estimated new code:** ~3,550 lines
-
-| Phase | Status | Complexity | Est. Time | Dependencies |
-|-------|--------|------------|-----------|--------------|
-| Phase 1: WASI P1 Completion | ✅ COMPLETE | MEDIUM | ~2-3 hours | None |
-| Phase 2: WAT FC-prefix | ✅ COMPLETE | LOW | ~1 hour | None |
-| Phase 3: Validation | ✅ COMPLETE | LOW | ~1 hour | None |
-| Phase 4: VSock + Sockets | ✅ COMPLETE | HIGH | 4-5 hours | VFS patterns |
-| Phase 5: Poll | ✅ COMPLETE | MEDIUM | 2 hours | VSock for socket polling |
-| Phase 6: Engine API | ✅ COMPLETE | MEDIUM | 2-3 hours | All WASI complete |
-
-**Progress:** 3550/3550 lines (100%) - ALL PHASES COMPLETE, all 633 tests passing ✅🎉
+**Acceptance Criteria:**
+- Implemented: passes memory64 tests; correct bounds checks.
+- Rejected: deterministic validation errors.
 
 ---
 
-## PART 4: FILES REFERENCE
+### P1.6 GC Proposal Support (Defer; Must Be Explicit)
+**Goal:** Avoid partial/incorrect support for GC types.
 
-### Core Files
-- `src/awsm/ast/instruction.cr` - Opcode definitions
-- `src/awsm/runtime/executor.cr` - Instruction execution
-- `src/awsm/runtime/linker.cr` - Import/export linking
-- `src/awsm/runtime/store.cr` - Runtime state
+**Scope:**
+- Explicitly state unsupported unless actively implementing.
+- Ensure validator rejects GC type usage.
 
-### WASI Files
-- `src/awsm/wasi/preview1/context.cr` - P1 context with VFS
-- `src/awsm/wasi/preview2/context.cr` - P2 context with VFS
-- `src/awsm/cli.cr` - Linker functions (lines 951-1497)
-
-### Format Files
-- `src/awsm/text/parser.cr` - WAT parsing (FC: lines 561-657)
-- `src/awsm/text/printer.cr` - WAT printing (FC: lines 249-294)
-- `src/awsm/binary/instruction_encoder.cr` - Binary encoding (FC: lines 70-116)
-
-### Validation Files
-- `src/awsm/validation/validator.cr` - Type validation (FC: lines 450-561)
+**Acceptance Criteria:**
+- No silent acceptance of GC-related constructs.
+- Clear error messaging and tests.
 
 ---
 
-## PART 5: IMPLEMENTATION CHECKLIST
+## 3) P2 — Parser/Printer/Validator Fidelity Improvements
 
-### ✅ Phase 1: WASI P1 Completion
-- ✅ `clock_res_get` - Return clock resolution
-- ✅ `clock_time_get` - Return current time
-- ✅ `fd_close` - Close file descriptor
-- ✅ `fd_read` - Read from file descriptor
-- ✅ `fd_seek` - Seek in file descriptor
-- ✅ `fd_tell` - Get current position
-- ✅ `fd_filestat_get` - Get file stats
-- ✅ `fd_fdstat_get` - Get FD stats
-- ✅ `fd_prestat_get` - Get preopen info
-- ✅ `fd_prestat_dir_name` - Get preopen dir name
-- ✅ `path_open` - Open file by path
-- ✅ `path_filestat_get` - Stat by path
-- ✅ `path_create_directory` - Create directory
-- ✅ `path_remove_directory` - Remove directory
-- ✅ `path_unlink_file` - Delete file
-- ✅ `path_rename` - Rename file/directory
-- ✅ `random_get` - Get random bytes
-- ✅ `sched_yield` - Yield execution
+### P2.1 WAT Hex Float Parsing Completion
+**Goal:** Make text parsing accept valid WAT numeric literals used by spec tests and tools.
 
-### ✅ Phase 2: WAT FC-prefix
-- ✅ Add FC opcode names to `text/parser.cr`
-- ✅ Parse memory.init, data.drop, memory.copy, memory.fill
-- ✅ Parse table.init, elem.drop, table.copy, table.grow, table.size, table.fill
-- ✅ Parse saturating truncate operations
-- ✅ Add FC opcode printing to `text/printer.cr`
-- ✅ Add FC encoding to `binary/instruction_encoder.cr`
+**Scope:**
+- Complete support for hex float syntax edge cases.
+- Ensure round-trip (parse → print or parse → encode) for representative inputs.
 
-### ✅ Phase 3: Validation
-- ✅ Validate memory.init (segment index, memory index)
-- ✅ Validate table.init (element index, table index)
-- ✅ Validate memory.copy/fill operands
-- ✅ Validate table.copy/fill operands
-- ✅ Validate table.grow/size operands
-
-### ✅ Phase 4: VSock + Sockets
-- [x] Create `vsock` shard structure
-- [x] Implement `VSock::Provider` abstract class
-- [x] Implement `VSock::TCPSocket` abstraction
-- [x] Implement `VSock::TCPServer` abstraction
-- [x] Implement `VSock::UDPSocket` abstraction
-- [x] Implement `VSock::Address` types
-- [x] Implement `VSock::Providers::System` (real sockets)
-- [x] Implement `VSock::Providers::Memory` (mock sockets)
-- [x] Add vsock dependency to awsm
-- [x] Implement `wasi:sockets/network` interface
-- [x] Implement `wasi:sockets/tcp` interface
-- [x] Implement `wasi:sockets/udp` interface
-- [x] Implement `wasi:sockets/ip-name-lookup` interface
-- [x] Add P1 `sock_accept`, `sock_recv`, `sock_send`, `sock_shutdown` (stubbed with ENOSYS)
-- [x] Add `.vsock()` to context builders
-
-### ✅ Phase 5: wasi:io/poll
-- [x] Define `Pollable` resource type
-- [x] Implement `poll_list` function
-- [x] Implement `poll_one` function
-- [x] Integrate with clock subscriptions
-- [x] Integrate with socket polling
-
-### ✅ Phase 6: Engine API
-- [x] Create `Awsm::Engine` class
-- [x] Implement `load_file`, `load_bytes`, `load_wat`
-- [x] Implement content-addressed `MemoryCache`
-- [x] Implement WASI config builder (WASIConfig class)
-- [x] Implement `instantiate_wasi` with auto-detection
-- [x] Implement `instantiate` for manual imports
-- [x] Add `run` method for `_start` functions
-- [x] Add `Instance` wrapper for convenient execution
+**Acceptance Criteria:**
+- Upstream and internal WAT cases covering:
+  - `nan:0x...` payloads (as allowed)
+  - `+/-inf`
+  - subnormals
+  - exponent edge cases
+- Parsing failures are precise and point to source locations.
 
 ---
 
-## COMPLETION SUMMARY
+### P2.2 Validation: Memory Alignment Rules (Complete, Spec-Correct)
+**Goal:** Avoid accepting invalid modules and improve error quality.
 
-### ✅ ALL PHASES COMPLETE (1-6) 🎉
+**Scope:**
+- Implement full alignment validation per memory instruction rules.
+- Ensure correctness across load/store variants and any proposal additions.
 
-- **Phase 1 (500 lines):** 18 WASI Preview 1 functions, VFS bug fix
-- **Phase 2 (200 lines):** Complete FC-prefix support in parser/printer/encoder
-- **Phase 3 (150 lines):** FC-prefix and table instruction validation
-- **Phase 4 (1800 lines):** VSock shard (~700 lines) + WASI Preview 2 socket interfaces (~400 lines) + P1 socket stubs + Context integration
-- **Phase 5 (300 lines):** Pollable resources, poll functions, clock subscriptions, context integration
-- **Phase 6 (600 lines):** High-level Engine API with WASI auto-detection, module caching, and simplified instantiation
+**Acceptance Criteria:**
+- Validator rejects invalid alignments with spec-aligned error messages.
+- Tests cover:
+  - valid alignments
+  - invalid alignments
+  - boundary cases
 
-**Total:** 3550 lines implemented, all 633 tests passing ✅🎉
+---
 
-## PROJECT COMPLETE
+### P2.3 Name Section: Structured Decode/Encode (Tooling Parity)
+**Goal:** Improve debugging/tooling without affecting runtime semantics.
 
-All planned implementation phases have been successfully completed. The AWSM WebAssembly runtime now features:
+**Scope:**
+- Properly parse and emit the standard name subsections:
+  - module name
+  - function names
+  - local names
+  - (optionally) type/table/memory/global names if desired
+- Persist structured names in AST representation.
 
-- ✅ Complete WASI Preview 1 support (45/45 functions)
-- ✅ Complete WASI Preview 2 core interfaces (streams, filesystem, clocks, random)
-- ✅ Full socket support via VSock abstraction (TCP, UDP, DNS)
-- ✅ Async I/O polling (wasi:io/poll)
-- ✅ High-level embedding API with automatic WASI wiring
-- ✅ FC-prefix instruction support (bulk memory, table operations)
-- ✅ Complete validation for all implemented features
-- ✅ VFS and VSock provider patterns for flexible filesystem/network backends
+**Acceptance Criteria:**
+- Round-trip: modules with name section preserve it across parse/encode.
+- Printing/debug output uses names where available.
+- Tests validate decoding and re-encoding.
 
-### Future Work (Beyond 6 Phases)
-- SIMD support (0xFD prefix, 237+ opcodes)
-- Threads/Atomics (0xFE prefix)
-- Official WASM spec test suite integration
-- Performance optimization
-- Comprehensive documentation
+---
+
+## 4) P3 — WASI Preview 2 Surface Area Expansion
+
+### P3.1 Sockets Interfaces (wasi:sockets/*)
+**Goal:** Enable network-capable components or explicitly sandbox.
+
+**Scope:**
+- Implement interfaces:
+  - `wasi:sockets/network`
+  - `wasi:sockets/tcp`
+  - `wasi:sockets/udp`
+  - `wasi:sockets/ip-name-lookup`
+- Integrate with a host abstraction (e.g., provider-based) that can be:
+  - system-backed
+  - memory-backed (for tests/sandbox)
+
+**Acceptance Criteria:**
+- Correct resource lifecycle behavior.
+- Correct error mapping and non-blocking behavior with `wasi:io/poll`.
+- Tests cover:
+  - connect/listen/accept
+  - send/recv
+  - DNS lookup
+  - shutdown behavior
+  - polling readiness
+
+**Notes/Risks:**
+- Networking semantics are complex; start with TCP connect + basic IO then iterate.
+
+---
+
+### P3.2 Filesystem Preopens Interface Completion (wasi:filesystem/preopens)
+**Goal:** Align with Preview 2 expectations for preopened directory discovery.
+
+**Scope:**
+- Provide the standard preopens enumeration interface (as required).
+- Ensure mapping between guest and host paths is correct and secure.
+
+**Acceptance Criteria:**
+- Components can query preopens and use them successfully.
+- Tests verify isolation and enforcement.
+
+---
+
+### P3.3 HTTP Interfaces (wasi:http/*) — Optional / Future
+**Goal:** Optional parity with ecosystem; not required for WASI core.
+
+**Scope:**
+- `wasi:http/types`
+- `wasi:http/incoming-handler`
+- `wasi:http/outgoing-handler`
+
+**Acceptance Criteria:**
+- Only if pursued; must be provider-based and testable without real network.
+
+---
+
+## 5) P4 — Runtime Correctness, Limits, and Diagnostics
+
+### P4.1 Deterministic Traps and Error Mapping
+**Goal:** Ensure spec-aligned trap conditions and consistent error reporting.
+
+**Scope:**
+- Standardize error types and messages for:
+  - out-of-bounds memory/table
+  - invalid conversion traps
+  - division by zero
+  - unreachable executed
+- Ensure these align with test harness expectations where applicable.
+
+**Acceptance Criteria:**
+- Tests confirm consistent trap classification across interpreter paths.
+- Clear differentiation between validation errors vs runtime traps.
+
+---
+
+### P4.2 Execution Limits: Ensure They Don’t Break Spec Semantics
+**Goal:** Keep gas/limits as a sandbox feature without violating correctness.
+
+**Scope:**
+- Confirm instruction counting is consistent (per-instruction step).
+- Confirm call depth limits behave predictably.
+- Ensure exhaustion errors are distinct and surfaced cleanly.
+
+**Acceptance Criteria:**
+- Tests show limits can be enabled/disabled and yield expected failures.
+- Limits do not cause partial state corruption.
+
+---
+
+### P4.3 Component Model: Expand Test Coverage with Real Components
+**Goal:** Reduce risk of edge-case divergence in component linking and Canonical ABI.
+
+**Scope:**
+- Add component fixtures from real toolchains where possible.
+- Focus on:
+  - canonical lifting/lowering edge cases
+  - resource handles
+  - string/list encoding edge cases
+
+**Acceptance Criteria:**
+- A suite of “real-world” component fixtures passes.
+- Failures are actionable when toolchain versions differ.
+
+---
+
+## 6) Execution Plan (Suggested Order)
+
+1. **P0.1** WASM spec tests harness (even partial) to illuminate real gaps.
+2. **P0.3** WASI Preview 1 missing functions (start with `poll_oneoff`, `fd_readdir`, `fd_pread/pwrite`).
+3. **P0.4** Make Preview 2 `wasi:io/poll` / clock subscriptions non-spin and spec-meaningful.
+4. **P0.2** WASI testsuite integration to lock down behavior.
+5. **P2.2 / P2.1** Validator alignment completion + WAT hex float parsing (unblocks more spec tests).
+6. **P1.1 / P1.2** Decide: implement vs explicitly reject SIMD and Atomics. Prefer explicit rejection if not implementing soon.
+7. **P2.3** Name section improvements.
+8. **P3** Preview 2 sockets and additional interfaces.
+9. **P1.3 / P1.4 / P1.5 / P1.6** remaining proposals: EH, tail calls, memory64, GC (explicit reject or implement).
+
+---
+
+## 7) Definition of Done (DoD)
+
+A change set is “done” when:
+- It has **tests** (ideally upstream suite coverage) proving behavior.
+- It has **clear errors** for unsupported features.
+- It does not introduce performance pathologies (e.g., busy-wait polling).
+- It is documented (at least in code comments and this plan) with constraints and supported versions.
+
+---
+
+## 8) Current Known Gaps (Snapshot)
+
+This snapshot reflects observed/project-stated gaps that should be addressed by the tasks above:
+
+- Upstream **WASM core spec tests not integrated**
+- Upstream **WASI testsuites not integrated**
+- **WASI Preview 1** incomplete (notably `poll_oneoff`, `fd_readdir`, `fd_pread`, `fd_pwrite`, etc.)
+- **WASI Preview 2** polling exists but is not event-driven (spin/yield) and needs hardening
+- Missing/unsupported proposals:
+  - **SIMD (0xFD)**
+  - **Threads/Atomics (0xFE)**
+  - **Exception handling**
+  - **Tail calls**
+  - **Memory64**
+  - **GC**
+- **WAT hex float parsing** incomplete
+- **Validation alignment checks** partial
+- **Name section** parsing/handling is not fully structured
+
+---
