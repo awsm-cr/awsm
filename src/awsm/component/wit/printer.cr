@@ -1,9 +1,32 @@
 require "./ast"
 
 module Awsm::Component::WIT
-  # Printer for WIT (WebAssembly Interface Types)
+  # Printer for WIT (WebAssembly Interface Types) text format.
   #
-  # Generates WIT text format from AST nodes.
+  # Generates well-formatted WIT source code from AST nodes. The printer
+  # handles indentation, comments, and proper spacing to produce readable output.
+  #
+  # ## Usage
+  #
+  # ```
+  # # Build an AST
+  # document = AST::Document.new
+  # document.package = AST::Package.new("example", "demo", "0.1.0")
+  # interface = AST::Interface.new("greeter")
+  # interface.items << AST::Function.new(
+  #   "greet",
+  #   params: [AST::Param.new("name", AST::PrimitiveType::String)],
+  #   results: [AST::PrimitiveType::String]
+  # )
+  # document.items << interface
+  #
+  # # Print to WIT format
+  # printer = Printer.new
+  # wit_source = printer.print(document)
+  # ```
+  #
+  # The printer preserves documentation comments and formats code with
+  # consistent indentation (default: 2 spaces per level).
   class Printer
     @indent_level : Int32
     @indent_string : String

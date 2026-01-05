@@ -1,9 +1,41 @@
 require "./component_ast"
 
 module Awsm::Component
-  # Validator for WebAssembly components
+  # Validator for WebAssembly Component Model.
   #
   # Ensures parsed components are well-formed according to the Component Model specification.
+  # Validation checks include:
+  # - Index bounds checking (all indices reference valid items)
+  # - Type compatibility
+  # - No duplicate names in exports, parameters, etc.
+  # - Proper resource type usage
+  # - Valid canonical function configurations
+  #
+  # ## Validation Process
+  #
+  # The validator performs multiple passes over the component structure:
+  # 1. **Type validation**: Ensure type definitions are well-formed
+  # 2. **Import validation**: Check import descriptors reference valid types
+  # 3. **Export validation**: Check for duplicate names and valid indices
+  # 4. **Instance validation**: Verify instantiation arguments
+  # 5. **Canonical validation**: Check lift/lower/resource operations
+  #
+  # ## Usage
+  #
+  # ```
+  # component = parser.parse(bytes)
+  # validator = Validator.new(component)
+  # if validator.validate
+  #   puts "Component is valid"
+  # else
+  #   validator.errors.each { |err| puts "Error: #{err}" }
+  # end
+  # ```
+  #
+  # ## Error Reporting
+  #
+  # Validation errors are accumulated in the `errors` array. Each error
+  # includes context about where the validation failed (e.g., "Type 3: ...").
   class Validator
     @component : ComponentAST::Component
     @errors : Array(String)
@@ -12,9 +44,14 @@ module Awsm::Component
       @errors = [] of String
     end
 
-    # Validate the component
+    # Validate the component.
     #
-    # Returns true if valid, false otherwise. Call #errors to get validation errors.
+    # Runs all validation checks and returns `true` if the component is
+    # well-formed, `false` otherwise.
+    #
+    # Use `#errors` to get detailed error messages after validation fails.
+    #
+    # Returns `true` if valid, `false` if any validation errors were found.
     def validate : Bool
       @errors.clear
 

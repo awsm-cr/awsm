@@ -3,6 +3,7 @@ require "./binary/parser"
 require "./text/parser"
 require "./runtime/store"
 require "./runtime/linker"
+require "./runtime/instance"
 require "./wasi/preview1/context"
 require "./wasi/preview2/context"
 
@@ -113,7 +114,7 @@ module Awsm
       yield linker
 
       # Link and instantiate
-      instance = Runtime::Instance.new(store, mod, linker)
+      instance = Runtime::ModuleInstance.new(store, mod, linker)
 
       Instance.new(store, instance, nil)
     end
@@ -140,7 +141,7 @@ module Awsm
       CLI.link_wasi_preview1(linker, store, ctx)
 
       # Link and instantiate
-      instance = Runtime::Instance.new(store, mod, linker)
+      instance = Runtime::ModuleInstance.new(store, mod, linker)
 
       Instance.new(store, instance, ctx)
     end
@@ -183,7 +184,7 @@ module Awsm
       # For now, this is a placeholder
 
       # Link and instantiate
-      instance = Runtime::Instance.new(store, mod, linker)
+      instance = Runtime::ModuleInstance.new(store, mod, linker)
 
       Instance.new(store, instance, ctx)
     end
@@ -282,10 +283,10 @@ module Awsm
   # Instance wrapper for convenient execution
   class Instance
     getter store : Runtime::Store
-    getter instance : Runtime::Instance
+    getter instance : Runtime::ModuleInstance
     getter wasi_context : WASI::Preview1::Context?
 
-    def initialize(@store : Runtime::Store, @instance : Runtime::Instance, @wasi_context : WASI::Preview1::Context?)
+    def initialize(@store : Runtime::Store, @instance : Runtime::ModuleInstance, @wasi_context : WASI::Preview1::Context?)
     end
 
     # Call an exported function by name

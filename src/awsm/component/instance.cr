@@ -3,7 +3,51 @@ require "./binary/type_decoder"
 require "../runtime/store"
 
 module Awsm::Component
-  # Component instance - represents an instantiated component
+  # Component instance representing an instantiated component.
+  #
+  # A component instance is the runtime representation of a component that has been
+  # instantiated with its imports satisfied. It maintains index spaces for all
+  # component items and provides access to exports.
+  #
+  # ## Index Spaces
+  #
+  # Component instances maintain separate index spaces for different item kinds:
+  # - **Core modules**: Embedded WebAssembly modules
+  # - **Core instances**: Instantiated core modules
+  # - **Components**: Nested components
+  # - **Instances**: Instantiated components
+  # - **Functions**: Component functions (canonical lift/lower)
+  # - **Values**: Constant values
+  # - **Types**: Type definitions
+  #
+  # Each index space is independent, so index 0 can refer to different items
+  # in different spaces.
+  #
+  # ## Exports
+  #
+  # Exports provide access to component functionality. Each export has:
+  # - A name (string identifier)
+  # - A kind (function, type, instance, etc.)
+  # - An index into the appropriate index space
+  #
+  # ## Usage
+  #
+  # ```
+  # component = parser.parse(bytes)
+  # instance = ComponentInstance.new(component)
+  #
+  # # Add exports
+  # instance.add_export("run", ExportKind::Function, 0_u32)
+  #
+  # # Access exports
+  # if export = instance.get_export("run")
+  #   case export.kind
+  #   when .function?
+  #     func_index = export.index
+  #     # Call the function
+  #   end
+  # end
+  # ```
   class ComponentInstance
     getter component : ComponentAST::Component
 

@@ -1,15 +1,46 @@
 module Awsm::Runtime
-  # Module instance - represents an instantiated WASM module
+  # Represents an instantiated WebAssembly module.
+  #
+  # A `ModuleInstance` is created by instantiating a parsed WebAssembly module with
+  # a linker that provides imports. The instantiation process:
+  # 1. Adds module types to the store
+  # 2. Resolves and validates imports
+  # 3. Instantiates functions, tables, memories, and globals
+  # 4. Processes exports
+  # 5. Initializes data and element segments
+  # 6. Executes the start function (if present)
+  #
+  # After instantiation, exported functions can be called by name.
+  #
+  # ## Example
+  #
+  # ```
+  # store = Awsm::Runtime::Store.new
+  # linker = Awsm::Runtime::Linker.new
+  #
+  # # Add imports
+  # linker.define("env", "log", host_function)
+  #
+  # # Instantiate module
+  # instance = Awsm::Runtime::ModuleInstance.new(store, module, linker)
+  #
+  # # Call exported function
+  # results = instance.call("add", [Value.i32(2), Value.i32(3)])
+  # ```
   class ModuleInstance
+    # The store containing all runtime instances
     getter store : Store
+
+    # The parsed module AST
     getter module : AST::Module
+
     @function_addrs : Array(UInt32)
     @table_addrs : Array(UInt32)
     @memory_addrs : Array(UInt32)
     @global_addrs : Array(UInt32)
     @exports : Hash(String, Export)
 
-    # Export types
+    # Represents the kind of an export.
     enum ExportKind
       Function
       Table
@@ -17,14 +48,36 @@ module Awsm::Runtime
       Global
     end
 
+    # Represents an exported item from the module.
     struct Export
+      # The kind of export (function, table, memory, or global)
       getter kind : ExportKind
+
+      # The index of the exported item in the module's address space
       getter index : UInt32
 
+      # Creates a new export.
+      #
+      # Parameters:
+      # - `kind`: The kind of export
+      # - `index`: The index of the exported item
       def initialize(@kind, @index)
       end
     end
 
+    # Instantiates a WebAssembly module.
+    #
+    # This constructor performs the complete module instantiation process, including
+    # resolving imports, creating runtime instances, initializing memory and tables,
+    # and executing the start function if present.
+    #
+    # Parameters:
+    # - `store`: The store to add runtime instances to
+    # - `module`: The parsed module AST
+    # - `linker`: The linker providing import resolution
+    #
+    # Raises `ImportError` if required imports are not found or have incorrect types.
+    # Raises `ValidationError` if the module fails validation during instantiation.
     def initialize(@store : Store, @module : AST::Module, linker : Linker)
       @function_addrs = [] of UInt32
       @table_addrs = [] of UInt32
@@ -228,7 +281,24 @@ module Awsm::Runtime
       call_by_index(start_idx, [] of Value)
     end
 
-    # Call an exported function
+    # Calls an exported function by name.
+    #
+    # This is the primary method for invoking WebAssembly functions from the host.
+    #
+    # Parameters:
+    # - `name`: The name of the exported function
+    # - `args`: Array of arguments matching the function's parameter types
+    #
+    # Returns an array of values matching the function's result types.
+    # Raises `KeyError` if the export is not found.
+    # Raises an error if the export is not a function.
+    #
+    # ## Example
+    #
+    # ```
+    # result = instance.call("add", [Value.i32(2), Value.i32(3)])
+    # puts result[0].as_i32 # => 5
+    # ```
     def call(name : String, args : Array(Value)) : Array(Value)
       export = @exports[name]?
       raise KeyError.new("Export not found: #{name}") unless export
@@ -239,7 +309,15 @@ module Awsm::Runtime
       executor.call(func_idx, args)
     end
 
-    # Call a function by its module function index
+    # Calls a function by its module function index.
+    #
+    # This is used internally for calling the start function.
+    #
+    # Parameters:
+    # - `module_func_idx`: The function index in the module's function index space
+    # - `args`: Array of arguments
+    #
+    # Returns the function's results.
     private def call_by_index(module_func_idx : UInt32, args : Array(Value)) : Array(Value)
       raise "Function index out of bounds" if module_func_idx >= @function_addrs.size
       store_func_idx = @function_addrs[module_func_idx]
@@ -247,7 +325,13 @@ module Awsm::Runtime
       executor.call(store_func_idx, args)
     end
 
-    # Get an exported function address
+    # Gets the store address of an exported function.
+    #
+    # Parameters:
+    # - `name`: The name of the exported function
+    #
+    # Returns the function's index in the store.
+    # Raises an error if the export is not found or is not a function.
     def function_addr(name : String) : UInt32
       export = @exports[name]?
       raise "Export not found: #{name}" unless export

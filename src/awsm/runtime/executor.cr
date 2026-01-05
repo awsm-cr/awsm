@@ -1,16 +1,60 @@
 module Awsm::Runtime
-  # Execution context for running WASM instructions
-  # Manages operand stack, control stack, locals, and provides instruction execution
+  # The executor manages the execution context for running WebAssembly instructions.
+  #
+  # The `Executor` class is responsible for executing WebAssembly bytecode by managing
+  # the operand stack, control flow stack, local variables, and program counter. It
+  # implements the WebAssembly execution semantics including all instruction types,
+  # control flow (blocks, loops, branches), and function calls.
+  #
+  # ## Execution Model
+  #
+  # The executor uses a stack-based execution model with:
+  # - **Operand Stack**: Holds intermediate values during computation
+  # - **Control Stack**: Tracks control flow frames (blocks, loops, if statements, functions)
+  # - **Locals**: Function parameters and local variables
+  # - **Program Counter**: Tracks the current instruction being executed
+  #
+  # ## Execution Limits
+  #
+  # The executor supports configurable execution limits to prevent resource exhaustion:
+  # - Maximum instruction count (gas metering)
+  # - Maximum call stack depth
+  # - Maximum memory and table sizes
+  #
+  # ## Example
+  #
+  # ```
+  # store = Awsm::Runtime::Store.new
+  # executor = Awsm::Runtime::Executor.new(store)
+  #
+  # # Execute a function by index
+  # results = executor.call(func_idx, [Value.i32(42)])
+  # ```
   class Executor
+    # The store containing all runtime instances
     getter store : Store
+
+    # The operand stack for intermediate values
     getter operand_stack : OperandStack
+
+    # The control stack for managing control flow
     getter control_stack : ControlStack
-    getter instruction_count : UInt64 # Number of instructions executed
-    getter limits : ExecutionLimits   # Execution limits
+
+    # Number of instructions executed (for gas metering)
+    getter instruction_count : UInt64
+
+    # Execution limits configuration
+    getter limits : ExecutionLimits
+
     @locals : Array(Value)
     @pc : Int32            # Program counter
     @branch_depth : Int32? # Track pending branches (nil = no branch, N = branch to depth N)
 
+    # Creates a new executor.
+    #
+    # Parameters:
+    # - `store`: The store containing runtime instances
+    # - `limits`: Execution limits to prevent resource exhaustion (defaults to unlimited)
     def initialize(@store : Store, @limits : ExecutionLimits = ExecutionLimits.unlimited)
       @operand_stack = OperandStack.new
       @control_stack = ControlStack.new
@@ -20,12 +64,25 @@ module Awsm::Runtime
       @instruction_count = 0_u64
     end
 
-    # Reset instruction counter
+    # Resets the instruction counter to zero.
+    #
+    # Useful when reusing an executor for multiple function calls with independent
+    # gas limits.
     def reset_instruction_count : Nil
       @instruction_count = 0_u64
     end
 
-    # Execute a function call
+    # Executes a function call by index.
+    #
+    # This is the main entry point for executing WebAssembly functions. It handles
+    # both WASM functions and host functions transparently.
+    #
+    # Parameters:
+    # - `func_idx`: The index of the function to call in the store
+    # - `args`: Array of arguments matching the function's parameter types
+    #
+    # Returns an array of values matching the function's result types.
+    # Raises `WrongNumberOfArguments` if the argument count doesn't match.
     def call(func_idx : UInt32, args : Array(Value)) : Array(Value)
       func = @store.function(func_idx)
 
@@ -48,7 +105,13 @@ module Awsm::Runtime
       end
     end
 
-    # Execute a sequence of instructions (for initializers)
+    # Executes a sequence of instructions without a function frame.
+    #
+    # This method is used for executing initializer expressions (for globals,
+    # data segments, and element segments) which don't have function frames.
+    #
+    # Parameters:
+    # - `instructions`: Array of instructions to execute
     def execute_function_body(instructions : Array(AST::Instruction)) : Nil
       saved_pc = @pc
       @pc = 0
@@ -56,7 +119,17 @@ module Awsm::Runtime
       @pc = saved_pc
     end
 
-    # Execute a WASM function
+    # Executes a WebAssembly function.
+    #
+    # This method sets up the execution context for a WASM function, including
+    # local variables, the function frame, and executes the function body.
+    #
+    # Parameters:
+    # - `func`: The WASM function instance to execute
+    # - `args`: Array of arguments matching the function's parameter types
+    #
+    # Returns an array of values matching the function's result types.
+    # Raises `CallStackLimitExceeded` if the call stack depth limit is exceeded.
     def execute_function(func : Store::WasmFunction, args : Array(Value)) : Array(Value)
       # Check call depth limit
       if max_depth = @limits.max_call_depth
@@ -108,8 +181,13 @@ module Awsm::Runtime
       results
     end
 
-    # Execute a block of instructions
-    # Stops early if a branch occurs
+    # Executes a block of instructions.
+    #
+    # Continues executing instructions sequentially until the end of the block
+    # or until a branch occurs. Branch execution is tracked via `@branch_depth`.
+    #
+    # Parameters:
+    # - `instructions`: Array of instructions to execute
     private def execute_block(instructions : Array(AST::Instruction)) : Nil
       while @pc < instructions.size && @branch_depth.nil?
         instr = instructions[@pc]
@@ -118,7 +196,15 @@ module Awsm::Runtime
       end
     end
 
-    # Execute a single instruction
+    # Executes a single instruction.
+    #
+    # This method dispatches to the appropriate handler based on the instruction
+    # type. It also increments the instruction counter and checks gas limits.
+    #
+    # Parameters:
+    # - `instr`: The instruction to execute
+    #
+    # Raises `GasExhausted` if the instruction limit is exceeded.
     private def execute_instruction(instr : AST::Instruction) : Nil
       # Increment instruction counter and check gas limit
       @instruction_count += 1

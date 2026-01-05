@@ -3,24 +3,70 @@ require "./section_parser"
 require "../ast/module"
 
 module Awsm::Binary
-  # Main parser for WebAssembly modules
+  # Parser for WebAssembly binary format modules.
+  #
+  # This module provides functionality to parse WebAssembly binary format (`.wasm` files)
+  # into an Abstract Syntax Tree (AST) representation. The binary format follows the
+  # WebAssembly specification defined at https://webassembly.github.io/spec/core/binary/
+  #
+  # The binary format consists of:
+  # - A magic number (`\0asm`) and version number header
+  # - A sequence of sections containing module components (types, functions, imports, etc.)
+  #
+  # ## Example
+  # ```
+  # # Parse from bytes
+  # wasm_bytes = File.read("module.wasm").to_slice
+  # module_ast = Awsm::Binary::Parser.parse(wasm_bytes)
+  #
+  # # Parse from IO
+  # File.open("module.wasm") do |file|
+  #   module_ast = Awsm::Binary::Parser.parse(file)
+  # end
+  # ```
   module Parser
     extend self
 
-    # Magic number: \0asm
+    # WebAssembly magic number: `\0asm` (0x00 0x61 0x73 0x6D)
     MAGIC_NUMBER = 0x6D736100_u32
 
-    # WASM version
+    # WebAssembly binary format version (currently version 1)
     VERSION = 1_u32
 
-    # Parse a WASM module from bytes
+    # Parses a WebAssembly module from a byte array.
+    #
+    # This method reads the binary format starting with the magic number and version,
+    # then parses all sections to construct an AST::Module.
+    #
+    # ```
+    # wasm_bytes = File.read("module.wasm").to_slice
+    # module_ast = Awsm::Binary::Parser.parse(wasm_bytes)
+    # ```
+    #
+    # Raises `InvalidMagic` if the magic number is incorrect.
+    # Raises `InvalidVersion` if the version is not supported.
+    # Raises `UnknownSection` if an unknown section ID is encountered.
     def parse(bytes : Bytes) : AST::Module
       io = IO::Memory.new(bytes)
       reader = Reader.new(io)
       parse_module(reader)
     end
 
-    # Parse a WASM module from IO
+    # Parses a WebAssembly module from an IO stream.
+    #
+    # This method reads the binary format from any IO source (file, network, etc.),
+    # starting with the magic number and version, then parses all sections to
+    # construct an AST::Module.
+    #
+    # ```
+    # File.open("module.wasm") do |file|
+    #   module_ast = Awsm::Binary::Parser.parse(file)
+    # end
+    # ```
+    #
+    # Raises `InvalidMagic` if the magic number is incorrect.
+    # Raises `InvalidVersion` if the version is not supported.
+    # Raises `UnknownSection` if an unknown section ID is encountered.
     def parse(io : IO) : AST::Module
       reader = Reader.new(io)
       parse_module(reader)

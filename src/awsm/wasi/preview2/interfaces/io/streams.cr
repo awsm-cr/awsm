@@ -1,11 +1,31 @@
 # WASI Preview 2: wasi:io/streams@0.2.0
-# Provides input and output stream resources
+#
+# Provides input and output stream resources using the WASI Preview 2
+# component model. Streams are resources with explicit lifetime management
+# and can be used for reading and writing data.
+#
+# Preview 2 streams differ from Preview 1 in that they:
+# - Are explicit resource types with handles
+# - Support async/pollable operations
+# - Have more structured error handling
 
 module Awsm::WASI::Preview2
   module Interfaces
+    # I/O interfaces for WASI Preview 2
     module IO
       # Input stream resource for reading bytes
-      # This is a Preview 2 resource type
+      #
+      # Represents a readable stream in the WASI Preview 2 component model.
+      # Input streams can be polled for readiness and support both blocking
+      # and non-blocking reads.
+      #
+      # ```
+      # stream = InputStream.new(1_u32, STDIN)
+      # result = stream.read(1024_u64)
+      # if result.ok?
+      #   data = result.unwrap
+      # end
+      # ```
       class InputStream
         getter handle : UInt32
         getter io : ::IO
@@ -40,7 +60,16 @@ module Awsm::WASI::Preview2
       end
 
       # Output stream resource for writing bytes
-      # This is a Preview 2 resource type
+      #
+      # Represents a writable stream in the WASI Preview 2 component model.
+      # Output streams can be polled for readiness and support both blocking
+      # and non-blocking writes with flush control.
+      #
+      # ```
+      # stream = OutputStream.new(2_u32, STDOUT)
+      # result = stream.write("Hello!".to_slice)
+      # stream.flush
+      # ```
       class OutputStream
         getter handle : UInt32
         getter io : ::IO

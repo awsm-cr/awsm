@@ -1,8 +1,22 @@
 require "../../binary/writer"
 
 module Awsm::Component::Binary
-  # Binary writer for component binary format
-  # Extends the core binary writer with component-specific functionality
+  # Binary writer for WebAssembly Component Model binary format.
+  #
+  # Extends the core WebAssembly binary writer with component-specific
+  # writing methods. Handles encoding of component preamble, sections,
+  # types, and other component-specific structures.
+  #
+  # ## Usage
+  #
+  # ```
+  # io = IO::Memory.new
+  # writer = ComponentWriter.new(io)
+  # writer.write_component_preamble
+  # writer.write_component_section_id(ComponentSectionId::Type)
+  # writer.write_u32(section_size)
+  # # ... write section contents
+  # ```
   class ComponentWriter < Awsm::Binary::Writer
     # Component magic and version constants
     MAGIC_NUMBER      = 0x6D736100_u32 # Same as core WASM: 0x00 0x61 0x73 0x6D

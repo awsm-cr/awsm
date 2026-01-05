@@ -3,10 +3,60 @@ require "./component_ast"
 require "./binary/type_decoder"
 
 module Awsm::Component
-  # Canonical ABI implementation for Component Model
+  # Canonical ABI (Application Binary Interface) implementation for Component Model.
   #
-  # Handles lifting (core -> component) and lowering (component -> core) of values
-  # according to the Canonical ABI specification.
+  # The Canonical ABI defines how component values are represented in linear memory
+  # and how they are converted between component and core representations. This is
+  # essential for:
+  # - Passing rich types (strings, lists, records) across component boundaries
+  # - Converting between flat core values (i32, i64, f32, f64) and component values
+  # - Managing memory allocation for dynamic data structures
+  #
+  # ## Key Concepts
+  #
+  # ### Lifting
+  #
+  # **Lifting** converts flat core values from linear memory to rich component values.
+  # For example, a string in memory (pointer + length) is lifted to a Crystal `String`.
+  #
+  # ### Lowering
+  #
+  # **Lowering** converts rich component values to flat core values in linear memory.
+  # For example, a Crystal `String` is lowered to a pointer and length pair in memory.
+  #
+  # ### String Encodings
+  #
+  # The Canonical ABI supports multiple string encodings:
+  # - **UTF-8**: Standard UTF-8 encoding (most common)
+  # - **UTF-16**: 16-bit Unicode encoding
+  # - **Compact UTF-16**: Optimized UTF-16 for mostly-ASCII text
+  #
+  # ### Memory Layout
+  #
+  # Component types have specific size and alignment requirements:
+  # - Primitives: 1-8 bytes (bool=1, u32=4, f64=8, etc.)
+  # - Strings/Lists: 8 bytes (pointer + length)
+  # - Records: Sum of field sizes with padding for alignment
+  # - Variants: Discriminant + largest case payload
+  #
+  # ## Usage
+  #
+  # ```
+  # # Calculate type size
+  # size = CanonicalABI.size(PrimitiveType::String) # => 8 (ptr + len)
+  #
+  # # Lift a string from memory
+  # options = CanonicalABI::Options.new(encoding: Encoding::UTF8)
+  # lifter = CanonicalABI::Lifter.new(memory, options)
+  # str = lifter.lift_string(ptr: 0x1000, len: 13)
+  #
+  # # Lower a string to memory
+  # lowerer = CanonicalABI::Lowerer.new(memory, options)
+  # ptr, len = lowerer.lower_string("Hello, world!")
+  # ```
+  #
+  # See the [Canonical ABI specification](https://github.com/WebAssembly/component-model/blob/main/design/mvp/CanonicalABI.md)
+  # for detailed semantics.
   class CanonicalABI
     # String encoding options
     enum Encoding
@@ -267,8 +317,21 @@ module Awsm::Component
       (offset + alignment - 1) & ~(alignment - 1)
     end
 
-    # Lift: Convert flat core values from memory to a component value
-    # Reads from linear memory and constructs a Crystal value
+    # Lifter converts flat core values from linear memory to component values.
+    #
+    # The lifter reads from linear memory and constructs rich Crystal values
+    # (strings, arrays, etc.) according to the Canonical ABI specification.
+    #
+    # ## Example
+    #
+    # ```
+    # memory = Bytes.new(1024)
+    # options = CanonicalABI::Options.new(encoding: Encoding::UTF8)
+    # lifter = CanonicalABI::Lifter.new(memory, options)
+    #
+    # # Lift a string (ptr=100, len=5)
+    # str = lifter.lift_string(100_u32, 5_u32)
+    # ```
     class Lifter
       def initialize(@memory : Bytes, @options : Options)
       end
@@ -381,8 +444,25 @@ module Awsm::Component
       end
     end
 
-    # Lower: Convert a component value to flat core values in memory
-    # Writes a Crystal value to linear memory
+    # Lowerer converts component values to flat core values in linear memory.
+    #
+    # The lowerer writes rich Crystal values to linear memory in the format
+    # expected by core WebAssembly functions, handling memory allocation
+    # for dynamic data structures.
+    #
+    # ## Example
+    #
+    # ```
+    # memory = Bytes.new(1024)
+    # options = CanonicalABI::Options.new(
+    #   encoding: Encoding::UTF8,
+    #   realloc: 0_u32 # Function index for realloc
+    # )
+    # lowerer = CanonicalABI::Lowerer.new(memory, options)
+    #
+    # # Lower a string (returns ptr and length)
+    # ptr, len = lowerer.lower_string("Hello")
+    # ```
     class Lowerer
       def initialize(@memory : Bytes, @options : Options)
       end

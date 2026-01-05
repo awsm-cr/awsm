@@ -2,17 +2,99 @@ require "../ast/module"
 require "../types"
 
 module Awsm::Text
-  # Printer for converting AST to WAT text format
+  # Printer for converting Abstract Syntax Tree (AST) back to WebAssembly Text (WAT) format.
+  #
+  # The `Printer` class takes an AST representation of a WebAssembly module and
+  # generates human-readable WAT source code. It handles:
+  #
+  # - Pretty-printing with configurable indentation
+  # - Module structure (types, imports, functions, tables, memories, globals, exports)
+  # - All instruction types with proper formatting
+  # - Numeric literals (integers and floats, including special values)
+  # - String escaping for data sections
+  # - Block structures with proper nesting
+  #
+  # ## Example
+  #
+  # ```
+  # # Create a simple module
+  # mod = AST::Module.new
+  # # ... populate module ...
+  #
+  # # Print to string
+  # wat = Printer.print(mod)
+  # puts wat
+  #
+  # # Or print to IO with custom indentation
+  # io = IO::Memory.new
+  # printer = Printer.new(io, "    ") # 4-space indent
+  # printer.print(mod)
+  # ```
+  #
+  # ## Output Format
+  #
+  # The printer generates WAT in a standardized format:
+  #
+  # - 2-space indentation by default (configurable)
+  # - Each module section on its own line
+  # - Instructions indented within function bodies
+  # - Block structures properly nested
+  # - Numeric indices used instead of symbolic names
+  #
+  # ## Example Output
+  #
+  # ```
+  # (module
+  #   (type (func (param i32 i32) (result i32)))
+  #   (func (type 0)
+  #     local.get 0
+  #     local.get 1
+  #     i32.add))
+  # ```
   class Printer
     @io : IO
     @indent : Int32
     @indent_str : String
 
+    # Creates a new printer that writes to the given IO.
+    #
+    # The `indent_str` parameter controls the indentation string used for each
+    # level of nesting. Defaults to two spaces.
+    #
+    # ## Example
+    #
+    # ```
+    # # Use default 2-space indentation
+    # io = IO::Memory.new
+    # printer = Printer.new(io)
+    #
+    # # Use 4-space indentation
+    # printer = Printer.new(io, "    ")
+    #
+    # # Use tabs
+    # printer = Printer.new(io, "\t")
+    # ```
     def initialize(@io : IO, @indent_str : String = "  ")
       @indent = 0
     end
 
-    # Print a module to WAT format
+    # Prints a WebAssembly module to WAT format.
+    #
+    # This method generates complete WAT source code for the given module,
+    # including all types, imports, functions, tables, memories, globals,
+    # exports, start function, element segments, and data segments.
+    #
+    # ## Example
+    #
+    # ```
+    # mod = AST::Module.new
+    # # ... populate module ...
+    #
+    # io = IO::Memory.new
+    # printer = Printer.new(io)
+    # printer.print(mod)
+    # puts io.to_s
+    # ```
     def print(mod : AST::Module) : Nil
       @io << "(module"
       @indent += 1
@@ -570,7 +652,19 @@ module Awsm::Text
       end
     end
 
-    # Print module to string
+    # Convenience method to print a module to a string.
+    #
+    # This is a shorthand for creating an IO::Memory, printer, and printing the module.
+    #
+    # ## Example
+    #
+    # ```
+    # mod = AST::Module.new
+    # # ... populate module ...
+    #
+    # wat = Printer.print(mod)
+    # puts wat # => "(module\n  ...)"
+    # ```
     def self.print(mod : AST::Module) : String
       io = IO::Memory.new
       printer = new(io)

@@ -3,7 +3,36 @@ require "./lexer"
 require "./ast"
 
 module Awsm::Component::WIT
-  # Parser for WIT (WebAssembly Interface Types)
+  # Parser for WIT (WebAssembly Interface Types) text format.
+  #
+  # The parser consumes tokens from the lexer and builds an Abstract Syntax Tree (AST)
+  # representing the structure of a WIT document. It implements a recursive descent
+  # parser that follows the WIT grammar specification.
+  #
+  # ## Usage
+  #
+  # ```
+  # source = File.read("example.wit")
+  # lexer = Lexer.new(source)
+  # tokens = lexer.tokenize
+  # parser = Parser.new(tokens)
+  # document = parser.parse
+  #
+  # # Access parsed elements
+  # document.items.each do |item|
+  #   case item
+  #   when AST::Interface
+  #     puts "Interface: #{item.name}"
+  #   when AST::World
+  #     puts "World: #{item.name}"
+  #   end
+  # end
+  # ```
+  #
+  # ## Error Handling
+  #
+  # The parser raises `ParseError` when it encounters unexpected tokens or
+  # malformed syntax. Errors include position information for debugging.
   class Parser
     @tokens : Array(Token)
     @pos : Int32
@@ -588,7 +617,10 @@ module Awsm::Component::WIT
     end
   end
 
-  # Parser error
+  # Raised when the parser encounters unexpected syntax.
+  #
+  # Parse errors include information about what was expected and what was
+  # actually found, along with position information (line and column).
   class ParseError < Exception
   end
 end

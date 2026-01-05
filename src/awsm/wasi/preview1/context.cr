@@ -6,10 +6,51 @@ require "../common/io"
 require "./cli"
 require "./filesystem"
 
+# WASI Preview 1 (snapshot1) implementation
+#
+# This module provides the stable WASI Preview 1 specification, also known as
+# `wasi_snapshot_preview1`. It includes file system access, standard I/O,
+# environment variables, and command-line argument handling.
 module Awsm::WASI::Preview1
   VERSION = "snapshot1" # WASI Preview 1
 
-  # WASI context - provides all WASI functionality for a component instance
+  # WASI Preview 1 Context
+  #
+  # The context is the main entry point for WASI functionality, providing access to:
+  # - File system operations with capability-based security
+  # - Standard I/O streams (stdin, stdout, stderr)
+  # - Environment variables and command-line arguments
+  # - Process exit handling
+  #
+  # ## Usage
+  #
+  # ```
+  # # Using the builder pattern (recommended)
+  # ctx = WASI::Preview1::Context.build
+  #   .default_cli # Use system stdio and environment
+  #   .local_fs    # Use local file system
+  #   .build
+  #
+  # # Add preopened directories for file access
+  # ctx.add_preopen("/tmp")
+  #
+  # # Access streams
+  # ctx.write_stdout("Hello, WASI!".to_slice)
+  #
+  # # Legacy constructor
+  # ctx = WASI::Preview1::Context.new(
+  #   args: ["program", "arg1"],
+  #   env: {"VAR" => "value"},
+  #   preopen_dirs: ["/tmp"]
+  # )
+  # ```
+  #
+  # ## Security Model
+  #
+  # WASI uses capability-based security. File system access is granted explicitly
+  # through "preopened directories" - directories that the host makes available
+  # to the WebAssembly module. The module can only access files within these
+  # preopened directories and their subdirectories.
   class Context
     # Components - nil means not available
     getter cli : CLI::Component?
@@ -24,6 +65,16 @@ module Awsm::WASI::Preview1
     getter vsock : VSock::Provider
 
     # Legacy constructor for backward compatibility
+    #
+    # Creates a WASI context with the specified configuration. For new code,
+    # prefer using the builder pattern via `Context.build`.
+    #
+    # ## Parameters
+    # - `args`: Command-line arguments (defaults to empty array)
+    # - `env`: Environment variables (defaults to empty hash)
+    # - `preopen_dirs`: Directories to make accessible (defaults to none)
+    # - `vfs`: Virtual file system provider (defaults to local filesystem)
+    # - `vsock`: Socket provider (defaults to system sockets)
     def initialize(args : Array(String)? = nil, env : Hash(String, String)? = nil, preopen_dirs : Array(String)? = nil, vfs : VFS::FileSystem? = nil, vsock : VSock::Provider? = nil)
       # Build CLI component from legacy args
       @cli = CLI::Component.build
@@ -67,11 +118,24 @@ module Awsm::WASI::Preview1
       @preopens = [] of Filesystem::PreopenedDirectory
     end
 
+    # Create a new builder for constructing a WASI context
+    #
+    # The builder pattern provides a flexible way to configure all aspects
+    # of the WASI environment before creating the context.
+    #
+    # ```
+    # ctx = Context.build
+    #   .default_cli
+    #   .memory_fs
+    #   .build
+    # ```
     def self.build : Builder
       Builder.new
     end
 
     # Check if CLI component is available
+    #
+    # Returns `true` if the context has CLI functionality (stdio, args, env).
     def has_cli? : Bool
       !@cli.nil?
     end
@@ -428,6 +492,20 @@ module Awsm::WASI::Preview1
     end
 
     # Builder for constructing WASI contexts with custom components
+    #
+    # Provides a fluent interface for configuring WASI contexts. The builder
+    # allows you to customize CLI behavior, file system access, and socket
+    # providers before creating the final context.
+    #
+    # ## Example
+    #
+    # ```
+    # ctx = Context::Builder.new
+    #   .cli { |b| b.args(["myapp", "arg1"]).inherit_env.inherit_stdio }
+    #   .local_fs
+    #   .system_vsock
+    #   .build
+    # ```
     class Builder
       @cli : CLI::Component?
       @vfs : VFS::FileSystem?

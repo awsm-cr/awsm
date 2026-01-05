@@ -3,7 +3,62 @@ require "../types"
 require "./lexer"
 
 module Awsm::Text
-  # Parser for converting WAT text format to AST
+  # Parser for converting WebAssembly Text (WAT) format to Abstract Syntax Tree (AST).
+  #
+  # The `Parser` class takes a stream of tokens from the `Lexer` and builds an AST
+  # representation of a WebAssembly module. It handles:
+  #
+  # - Module structure (types, imports, functions, tables, memories, globals, exports)
+  # - Function definitions with parameters, results, locals, and body
+  # - Instructions (all WebAssembly opcodes)
+  # - Name resolution (converting symbolic names to indices)
+  # - Block structures (block, loop, if/else)
+  # - Memory and table operations
+  #
+  # ## Example
+  #
+  # ```
+  # source = <<-WAT
+  #   (module
+  #     (func $add (param $a i32) (param $b i32) (result i32)
+  #       local.get $a
+  #       local.get $b
+  #       i32.add))
+  #   WAT
+  #
+  # # Parse from string
+  # mod = Awsm::Text::Parser.parse(source)
+  #
+  # # Or use lexer + parser
+  # lexer = Lexer.new(source)
+  # parser = Parser.new(lexer)
+  # mod = parser.parse
+  # ```
+  #
+  # ## Name Resolution
+  #
+  # The parser automatically resolves symbolic names (identifiers starting with `$`)
+  # to numeric indices. For example:
+  #
+  # - `$add` (function name) -> function index
+  # - `$x` (local name) -> local index
+  # - `$loop` (label name) -> label depth
+  #
+  # ## Instruction Parsing
+  #
+  # Instructions can be in either folded (nested) or flat format:
+  #
+  # ```
+  # ;; Folded format
+  # (i32.add (local.get $a) (local.get $b))
+  #
+  # ;; Flat format
+  # local.get $a
+  # local.get $b
+  # i32.add
+  # ```
+  #
+  # Both formats are supported and parsed into the same AST structure.
   class Parser
     @lexer : Lexer
     @current_token : Token
@@ -17,6 +72,15 @@ module Awsm::Text
     @local_names : Hash(String, UInt32)
     @label_names : Array(Hash(String, UInt32))
 
+    # Creates a new parser with the given lexer.
+    #
+    # The parser maintains name resolution tables for converting symbolic names
+    # to numeric indices during parsing.
+    #
+    # ```
+    # lexer = Lexer.new("(module)")
+    # parser = Parser.new(lexer)
+    # ```
     def initialize(@lexer : Lexer)
       @current_token = @lexer.next_token
       @type_names = {} of String => UInt32
@@ -28,7 +92,20 @@ module Awsm::Text
       @label_names = [] of Hash(String, UInt32)
     end
 
-    # Parse WAT text to module
+    # Parses the WAT source into a WebAssembly module AST.
+    #
+    # This is the main entry point for parsing. It expects a complete module
+    # definition in the form `(module ...)` and returns the parsed AST.
+    #
+    # ## Example
+    #
+    # ```
+    # lexer = Lexer.new("(module (func $f))")
+    # parser = Parser.new(lexer)
+    # mod = parser.parse
+    # ```
+    #
+    # Raises an exception if the source is not a valid WAT module.
     def parse : AST::Module
       expect_lparen
       expect_keyword("module")
@@ -1061,7 +1138,19 @@ module Awsm::Text
       value
     end
 
-    # Convenience method for parsing from string
+    # Convenience method for parsing WAT source directly from a string.
+    #
+    # This is a shorthand for creating a lexer and parser and parsing the source.
+    #
+    # ## Example
+    #
+    # ```
+    # source = "(module (func $add (param i32 i32) (result i32) i32.add))"
+    # mod = Parser.parse(source)
+    # mod.functions.size # => 1
+    # ```
+    #
+    # Raises an exception if the source is not valid WAT.
     def self.parse(source : String) : AST::Module
       lexer = Lexer.new(source)
       parser = new(lexer)
@@ -1069,7 +1158,11 @@ module Awsm::Text
     end
   end
 
-  # Parser error
+  # Exception raised when parsing fails.
+  #
+  # This exception is raised when the parser encounters invalid WAT syntax,
+  # such as unexpected tokens, unknown instructions, or unresolved names.
+  # Error messages include the location in the source where the error occurred.
   class ParserError < Exception
   end
 end

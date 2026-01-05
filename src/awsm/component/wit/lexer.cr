@@ -1,7 +1,34 @@
 require "./token"
 
 module Awsm::Component::WIT
-  # Lexer for WIT (WebAssembly Interface Types)
+  # Lexer for WIT (WebAssembly Interface Types) text format.
+  #
+  # The lexer converts WIT source code into a stream of tokens that can be
+  # consumed by the parser. It handles:
+  # - Kebab-case identifiers (e.g., `my-function`, `person-name`)
+  # - Keywords and built-in types
+  # - Symbols and operators
+  # - Comments (both `//` and `/* */` style)
+  # - Documentation comments (`///`)
+  #
+  # ## WIT Identifier Rules
+  #
+  # WIT uses kebab-case for identifiers:
+  # - Words are separated by single hyphens
+  # - Each word starts with a letter
+  # - Words contain only letters and digits
+  # - Words are all lowercase or all UPPERCASE (but not mixed)
+  #
+  # Valid: `my-function`, `HTTP-Response`, `u32`
+  # Invalid: `myFunction`, `my--func`, `-func`, `func-`
+  #
+  # ## Usage
+  #
+  # ```
+  # source = "interface example { greet: func(name: string) -> string; }"
+  # lexer = Lexer.new(source)
+  # tokens = lexer.tokenize
+  # ```
   class Lexer
     @input : String
     @pos : Int32
@@ -148,7 +175,13 @@ module Awsm::Component::WIT
       end.strip
     end
 
-    # Get the next token
+    # Get the next token from the input stream.
+    #
+    # This method advances through the source code character by character,
+    # identifying tokens based on the current character and lookahead.
+    # It skips whitespace and comments, returning the next meaningful token.
+    #
+    # Returns `Token` with type `EOF` when end of input is reached.
     def next_token : Token
       loop do
         return Token.new(TokenType::EOF, "", @line, @column) unless @current_char
@@ -273,7 +306,13 @@ module Awsm::Component::WIT
       end
     end
 
-    # Get all tokens
+    # Tokenize the entire input source.
+    #
+    # Repeatedly calls `next_token` until EOF is reached, collecting
+    # all tokens into an array. This is convenient for batch processing
+    # or when you need to inspect all tokens before parsing.
+    #
+    # Returns an array of tokens including the final EOF token.
     def tokenize : Array(Token)
       tokens = [] of Token
       loop do
@@ -285,7 +324,10 @@ module Awsm::Component::WIT
     end
   end
 
-  # Lexer error
+  # Raised when the lexer encounters invalid syntax.
+  #
+  # This exception includes position information (line and column)
+  # to help identify where the error occurred in the source code.
   class LexerError < Exception
   end
 end

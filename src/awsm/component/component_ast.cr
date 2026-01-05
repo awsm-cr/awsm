@@ -1,8 +1,44 @@
 module Awsm::Component
-  # AST structures for binary component format
-  # This is separate from WIT::AST which represents the text format
+  # Abstract Syntax Tree structures for the WebAssembly Component Model binary format.
+  #
+  # This module defines data structures that represent the parsed binary component format.
+  # This is separate from `WIT::AST` which represents the textual WIT format.
+  #
+  # ## Binary Component Structure
+  #
+  # A component binary consists of multiple sections:
+  # - **Core Modules**: Embedded WebAssembly core modules
+  # - **Core Instances**: Instantiated core modules
+  # - **Core Types**: Type definitions for core modules
+  # - **Components**: Nested components
+  # - **Instances**: Instantiated components
+  # - **Aliases**: References to outer scopes or instance exports
+  # - **Types**: Component type definitions (functions, records, resources, etc.)
+  # - **Canonicals**: Canonical ABI adapters (lift/lower functions)
+  # - **Start**: Start function to execute on instantiation
+  # - **Imports**: Component imports
+  # - **Exports**: Component exports
+  # - **Values**: Constant data values (gated feature)
+  #
+  # ## Index Spaces
+  #
+  # Components maintain separate index spaces for each kind of item.
+  # For example, type index 0 refers to the first type definition, regardless
+  # of whether there are functions or instances before it.
   module ComponentAST
-    # Top-level component structure
+    # Top-level component structure representing a complete WebAssembly component.
+    #
+    # A component is composed of multiple sections, each containing different kinds
+    # of definitions. The order of sections in the binary format matters, as later
+    # sections can reference items defined in earlier sections.
+    #
+    # ## Example
+    #
+    # ```
+    # component = ComponentAST::Component.new
+    # component.imports << Import.new("logger", ImportFunc.new(0_u32))
+    # component.exports << Export.new("run", ExportFunc.new(0_u32))
+    # ```
     class Component
       property core_modules : Array(Bytes)
       property core_instances : Array(CoreInstance)
@@ -33,7 +69,11 @@ module Awsm::Component
       end
     end
 
-    # Core instance (instantiation of a core module)
+    # Core instance representing an instantiated WebAssembly core module.
+    #
+    # A core instance is created by instantiating a core module with specific arguments
+    # that satisfy the module's imports. The arguments map import names to indices in
+    # the component's index spaces.
     class CoreInstance
       property module_index : UInt32
       property args : Array(InstantiationArg)
@@ -42,7 +82,10 @@ module Awsm::Component
       end
     end
 
-    # Instantiation argument
+    # Argument used when instantiating a module or component.
+    #
+    # Maps an import name to a specific item (function, memory, table, etc.)
+    # identified by kind and index.
     class InstantiationArg
       property name : String
       property kind : UInt8
@@ -61,7 +104,11 @@ module Awsm::Component
       end
     end
 
-    # Instance (component instantiation)
+    # Component instance representing an instantiated component.
+    #
+    # Instances can be created in two ways:
+    # - **Component Instantiation**: Instantiating a component with arguments
+    # - **Export Instantiation**: Creating an inline instance from specific exports
     class Instance
       property instantiation : InstanceInstantiation
 
@@ -99,7 +146,13 @@ module Awsm::Component
       end
     end
 
-    # Alias (reference to outer scope or instance export)
+    # Alias to an item from an outer scope or instance export.
+    #
+    # Aliases allow referencing items from:
+    # - **Outer scopes**: Parent components in nested component hierarchies
+    # - **Instance exports**: Exported items from component instances
+    #
+    # This enables sharing types and functions across component boundaries.
     class Alias
       property target : AliasTarget
 
@@ -130,7 +183,9 @@ module Awsm::Component
       end
     end
 
-    # Alias kind (what type of item is being aliased)
+    # Specifies the kind of item being aliased.
+    #
+    # Each kind corresponds to a different index space in the component model.
     enum AliasKind
       CoreModule
       CoreType
@@ -160,7 +215,24 @@ module Awsm::Component
       end
     end
 
-    # Function type
+    # Component function type definition.
+    #
+    # Defines the signature of a component function with named parameters
+    # and result types. Unlike core WebAssembly functions, component functions
+    # support rich types (strings, records, etc.) and named parameters.
+    #
+    # ## Example
+    #
+    # ```
+    # # Represents: func(name: string, age: u32) -> string
+    # func_type = FunctionType.new(
+    #   params: [
+    #     FunctionParam.new("name", PrimitiveType::String),
+    #     FunctionParam.new("age", PrimitiveType::U32),
+    #   ],
+    #   results: [PrimitiveType::String]
+    # )
+    # ```
     class FunctionType
       property params : Array(FunctionParam)
       property results : Array(Binary::ComponentType)
@@ -188,7 +260,14 @@ module Awsm::Component
       # Placeholder for now
     end
 
-    # Resource type (new resource declaration)
+    # Resource type definition.
+    #
+    # Resources represent opaque handles to external state. They enable components
+    # to manage stateful objects across the component boundary.
+    #
+    # A resource can optionally specify:
+    # - **rep**: The internal representation type (how it's stored in linear memory)
+    # - **dtor**: A destructor function index to call when the resource is dropped
     class ResourceType
       property rep : Binary::ComponentValType?
       property dtor : UInt32?
@@ -197,7 +276,15 @@ module Awsm::Component
       end
     end
 
-    # Canonical ABI adapter
+    # Canonical ABI adapter for converting between component and core representations.
+    #
+    # Canonical functions enable the Canonical ABI by providing adapters that:
+    # - **Lift**: Convert core function calls to component function calls
+    # - **Lower**: Convert component function calls to core function calls
+    # - **Resource operations**: Create, drop, or get representation of resources
+    #
+    # These adapters handle the translation between flat core values (i32, i64, f32, f64)
+    # and rich component values (strings, lists, records, etc.).
     class Canonical
       property definition : CanonicalDefinition
 
@@ -208,7 +295,12 @@ module Awsm::Component
     # Canonical function definitions
     alias CanonicalDefinition = CanonicalLift | CanonicalLower | CanonicalResourceNew | CanonicalResourceDrop | CanonicalResourceRep
 
-    # Canonical lift (core func -> component func)
+    # Lifts a core function to a component function.
+    #
+    # Lifting creates a component function from a core function, handling the conversion
+    # of flat core values to rich component values according to the Canonical ABI.
+    #
+    # The options specify memory, encoding, and callback functions for the conversion.
     class CanonicalLift
       property core_func_index : UInt32
       property options : Array(CanonicalOption)
@@ -218,7 +310,12 @@ module Awsm::Component
       end
     end
 
-    # Canonical lower (component func -> core func)
+    # Lowers a component function to a core function.
+    #
+    # Lowering creates a core function from a component function, handling the conversion
+    # of rich component values to flat core values according to the Canonical ABI.
+    #
+    # The options specify memory, encoding, and callback functions for the conversion.
     class CanonicalLower
       property func_index : UInt32
       property options : Array(CanonicalOption)
@@ -270,7 +367,18 @@ module Awsm::Component
       end
     end
 
-    # Import
+    # Component import declaration.
+    #
+    # Imports specify external dependencies that must be satisfied when
+    # instantiating a component. Each import has a name and describes
+    # the type of item being imported.
+    #
+    # ## Example
+    #
+    # ```
+    # # Import a function named "log"
+    # import = Import.new("log", ImportFunc.new(type_index: 0))
+    # ```
     class Import
       property name : String
       property descriptor : ImportDescriptor
@@ -279,7 +387,15 @@ module Awsm::Component
       end
     end
 
-    # Import descriptor (what is being imported)
+    # Import descriptor specifying what kind of item is being imported.
+    #
+    # Components can import:
+    # - Functions (with specific type signatures)
+    # - Values (constant data)
+    # - Types (for type equality checks)
+    # - Core modules
+    # - Components
+    # - Instances
     alias ImportDescriptor = ImportFunc | ImportValue | ImportType | ImportComponent | ImportInstance | ImportCoreModule
 
     # Import kinds
@@ -330,7 +446,17 @@ module Awsm::Component
       Eq # Must be exactly equal to the type
     end
 
-    # Export
+    # Component export declaration.
+    #
+    # Exports specify items that are made available to users of the component.
+    # Each export has a name and describes the type of item being exported.
+    #
+    # ## Example
+    #
+    # ```
+    # # Export a function named "run"
+    # export = Export.new("run", ExportFunc.new(index: 0))
+    # ```
     class Export
       property name : String
       property descriptor : ExportDescriptor
@@ -339,7 +465,15 @@ module Awsm::Component
       end
     end
 
-    # Export descriptor (what is being exported)
+    # Export descriptor specifying what kind of item is being exported.
+    #
+    # Components can export:
+    # - Functions
+    # - Values (constant data)
+    # - Types
+    # - Core modules
+    # - Components
+    # - Instances
     alias ExportDescriptor = ExportFunc | ExportValue | ExportType | ExportComponent | ExportInstance | ExportCoreModule
 
     # Export kinds

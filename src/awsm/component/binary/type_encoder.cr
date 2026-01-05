@@ -2,7 +2,28 @@ require "./writer"
 require "./type_decoder"
 
 module Awsm::Component::Binary
-  # Encoder for component value types
+  # Encoder for component value types to binary format.
+  #
+  # Encodes component type AST structures into their binary representation.
+  # This is the inverse operation of `TypeDecoder`.
+  #
+  # ## Usage
+  #
+  # ```
+  # io = IO::Memory.new
+  # writer = ComponentWriter.new(io)
+  # encoder = TypeEncoder.new(writer)
+  #
+  # # Encode a string type
+  # encoder.encode_valtype(PrimitiveType::String)
+  #
+  # # Encode a record type
+  # record = RecordType.new([
+  #   RecordField.new("name", PrimitiveType::String),
+  #   RecordField.new("age", PrimitiveType::U32),
+  # ])
+  # encoder.encode_valtype(record)
+  # ```
   class TypeEncoder
     @writer : ComponentWriter
 

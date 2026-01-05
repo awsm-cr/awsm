@@ -3,11 +3,34 @@ require "./type_encoder"
 require "../component_ast"
 
 module Awsm::Component::Binary
-  # Encoder for WebAssembly component binaries
+  # Encoder for WebAssembly Component Model binaries.
+  #
+  # Encodes a `ComponentAST::Component` structure into a valid component binary.
+  # The encoder handles all sections and ensures proper ordering and encoding.
+  #
+  # ## Encoding Process
+  #
+  # 1. Write component preamble (magic + version + layer)
+  # 2. Write each section with proper size prefix
+  # 3. Recursively encode nested components
+  # 4. Return complete binary
+  #
+  # ## Usage
+  #
+  # ```
+  # component = ComponentAST::Component.new
+  # # ... build component structure
+  # bytes = Encoder.encode(component)
+  # File.write("output.wasm", bytes)
+  # ```
+  #
+  # The encoder produces binaries compatible with the Component Model specification.
   module Encoder
     extend self
 
-    # Encode a component to bytes
+    # Encode a component to bytes.
+    #
+    # Returns a `Bytes` object containing the complete component binary.
     def encode(component : ComponentAST::Component) : Bytes
       io = IO::Memory.new
       encode(component, io)

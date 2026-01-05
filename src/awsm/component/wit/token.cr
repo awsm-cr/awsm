@@ -1,5 +1,29 @@
 module Awsm::Component::WIT
-  # Token types for WIT lexer
+  # Token types for the WIT (WebAssembly Interface Types) lexer.
+  #
+  # WIT is a textual format for defining component interfaces. This enum
+  # defines all possible token types that can appear in WIT source code.
+  #
+  # ## Token Categories
+  #
+  # - **Keywords**: `interface`, `world`, `record`, `variant`, etc.
+  # - **Built-in types**: `bool`, `u32`, `string`, `list`, etc.
+  # - **Symbols**: `:`, `;`, `{`, `}`, `->`, etc.
+  # - **Literals**: Identifiers (kebab-case), numbers, doc comments
+  #
+  # ## WIT Syntax Example
+  #
+  # ```wit
+  # interface example {
+  #   /// Documentation comment
+  #   record person {
+  #     name: string,
+  #     age: u32,
+  #   }
+  #
+  #   greet: func(p: person) -> string;
+  # }
+  # ```
   enum TokenType
     # Keywords
     Interface
@@ -63,7 +87,19 @@ module Awsm::Component::WIT
     EOF
   end
 
-  # Token with position information
+  # Token representing a lexical unit in WIT source code.
+  #
+  # Each token includes:
+  # - The token type (keyword, identifier, symbol, etc.)
+  # - The token value (the actual text)
+  # - Position information (line and column) for error reporting
+  #
+  # ## Example
+  #
+  # ```
+  # token = Token.new(TokenType::Identifier, "my-function", line: 10, column: 5)
+  # puts token # => Identifier("my-function") at 10:5
+  # ```
   struct Token
     getter type : TokenType
     getter value : String

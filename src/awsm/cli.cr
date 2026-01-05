@@ -12,6 +12,7 @@ module Awsm
   # CLI for AWSM - WebAssembly Component Model tools
   class CLI
     Log = ::Log.for(self)
+
     # Exception for early CLI exit
     class EarlyExit < Exception
       getter code : Int32
@@ -183,7 +184,7 @@ module Awsm
         awsm inspect -i component.wasm
 
       HELP
-      }
+ }
     end
 
     # Parse a WIT file

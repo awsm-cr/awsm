@@ -1,5 +1,13 @@
 # WASI Preview 2 Context
-# Provides access to all WASI Preview 2 interfaces
+#
+# This file implements the WASI Preview 2 (0.2.0) context, which provides
+# access to all WASI Preview 2 interfaces using the component model.
+#
+# Preview 2 improvements over Preview 1:
+# - Explicit resource management with handles
+# - Pollable I/O for async operations
+# - More modular interface design
+# - Better error handling
 
 require "vfs"
 require "vsock"
@@ -7,8 +15,40 @@ require "./interfaces/io/poll"
 require "./interfaces/clocks/subscription"
 
 module Awsm::WASI::Preview2
-  # Context for WASI Preview 2
-  # Manages resources and provides access to interfaces
+  # WASI Preview 2 Context
+  #
+  # The main entry point for WASI Preview 2 functionality. Manages all resources
+  # including streams, file descriptors, pollables, and clock subscriptions.
+  #
+  # ## Features
+  # - Resource-based API with explicit lifetime management
+  # - Stream I/O with pollable support for async operations
+  # - File system access with capability-based security
+  # - Environment variables and command-line arguments
+  # - Clock and timer interfaces
+  #
+  # ## Usage
+  #
+  # ```
+  # # Using the builder pattern
+  # ctx = WASI::Preview2::Context.build
+  #   .args(["myapp", "arg1"])
+  #   .inherit_env
+  #   .inherit_stdio
+  #   .local_fs
+  #   .build
+  #
+  # # Access streams
+  # stdin = ctx.stdin
+  # stdout = ctx.stdout
+  #
+  # # Read from stdin
+  # result = stdin.read(1024_u64)
+  #
+  # # Write to stdout
+  # stdout.write("Hello!".to_slice)
+  # stdout.flush
+  # ```
   class Context
     # Stream resources
     @input_streams : WASI::ResourceTable(Interfaces::IO::InputStream)
@@ -297,7 +337,23 @@ module Awsm::WASI::Preview2
       ready_indices.map { |idx| handles[idx] }
     end
 
-    # Builder pattern for constructing contexts
+    # Builder for constructing WASI Preview 2 contexts
+    #
+    # Provides a fluent interface for configuring all aspects of the WASI
+    # environment before creating the context. The builder allows customization
+    # of streams, environment, file systems, and socket providers.
+    #
+    # ## Example
+    #
+    # ```
+    # ctx = Context::Builder.new
+    #   .args(["myapp", "--verbose"])
+    #   .inherit_env
+    #   .inherit_stdio
+    #   .initial_cwd("/workspace")
+    #   .memory_fs # Use in-memory filesystem for testing
+    #   .build
+    # ```
     class Builder
       @args : Array(String) = [] of String
       @env : Hash(String, String) = {} of String => String

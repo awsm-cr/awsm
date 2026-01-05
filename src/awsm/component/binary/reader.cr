@@ -1,6 +1,30 @@
 module Awsm::Component::Binary
-  # Binary reader for component binary format
-  # Extends the core binary reader with component-specific functionality
+  # Binary reader for WebAssembly Component Model binary format.
+  #
+  # Extends the core WebAssembly binary reader with component-specific functionality.
+  # The component binary format uses the same basic encoding as core WebAssembly
+  # (LEB128 integers, UTF-8 strings) but with a different preamble and section structure.
+  #
+  # ## Component Binary Format
+  #
+  # A component binary starts with:
+  # - **Magic number**: `0x00 0x61 0x73 0x6D` (same as core WASM: "\0asm")
+  # - **Version**: `0x0d 0x00 0x00 0x00` (13 in little-endian, pre-standard)
+  # - **Layer**: `0x01 0x00 0x00 0x00` (1 for component, 0 for core module)
+  #
+  # After the preamble comes a series of sections, each with:
+  # - Section ID (1 byte)
+  # - Section size (u32 LEB128)
+  # - Section payload (size bytes)
+  #
+  # ## Usage
+  #
+  # ```
+  # bytes = File.read("component.wasm")
+  # reader = ComponentReader.new(bytes)
+  # reader.validate_component_preamble # Raises if invalid
+  # section_id = reader.read_component_section_id
+  # ```
   class ComponentReader < Awsm::Binary::Reader
     # Component magic and version constants
     MAGIC_NUMBER      = 0x6D736100_u32 # Same as core WASM: 0x00 0x61 0x73 0x6D
@@ -47,7 +71,18 @@ module Awsm::Component::Binary
     end
   end
 
-  # Component section IDs (0-12)
+  # Component section identifiers.
+  #
+  # Each section type has a unique ID byte that appears before the section size.
+  # Sections can appear in any order, and the same section type can appear
+  # multiple times (except for custom and start sections).
+  #
+  # ## Section Order
+  #
+  # While sections can appear in any order, there are dependencies:
+  # - Type definitions must come before items that reference them
+  # - Imports must be resolved before instantiation
+  # - Canonicals reference both types and core functions
   enum ComponentSectionId : UInt8
     Custom       =  0 # Custom metadata
     CoreModule   =  1 # Core WASM modules
@@ -64,7 +99,19 @@ module Awsm::Component::Binary
     Value        = 12 # Data values (gated feature)
   end
 
-  # Component value type opcodes
+  # Component value type opcodes for the binary type encoding.
+  #
+  # These opcodes identify different component value types in the binary format.
+  # Each type is encoded as a single byte followed by any type-specific data.
+  #
+  # ## Type Categories
+  #
+  # - **Primitives** (0x74-0x7f): Basic scalar types
+  # - **Containers** (0x6a-0x72): Compound types (record, variant, list, etc.)
+  # - **Resources** (0x68-0x69): Owned and borrowed resource handles
+  # - **Concurrency** (0x65-0x66): Stream and future types (gated feature)
+  #
+  # The opcodes are designed to not conflict with core WebAssembly type codes.
   enum ComponentValType : UInt8
     # Primitive types
     Bool         = 0x7f
@@ -98,7 +145,10 @@ module Awsm::Component::Binary
     Future    = 0x65 # Gated concurrency feature
   end
 
-  # Component errors
+  # Raised when component binary parsing encounters an error.
+  #
+  # This includes invalid magic numbers, unsupported versions,
+  # malformed sections, or other binary format violations.
   class ComponentError < Exception
   end
 end

@@ -3,11 +3,36 @@ require "./instruction_encoder"
 require "../ast/module"
 
 module Awsm::Binary
-  # Encoder for WebAssembly module sections
+  # Encoder for WebAssembly module sections.
+  #
+  # This module handles encoding individual sections of a WebAssembly binary module.
+  # Each section type (Type, Import, Function, etc.) has a dedicated encoding method
+  # that writes AST nodes to the binary format.
+  #
+  # Sections are written in the order required by the WebAssembly specification:
+  # 1. Custom sections (can appear anywhere)
+  # 2. Type section - function type signatures
+  # 3. Import section - imported functions, tables, memories, and globals
+  # 4. Function section - type indices for function bodies
+  # 5. Table section - table definitions
+  # 6. Memory section - memory definitions
+  # 7. Global section - global variable definitions
+  # 8. Export section - exported entities
+  # 9. Start section - start function index
+  # 10. Element section - table initializers
+  # 11. Code section - function bodies
+  # 12. Data section - memory initializers
+  #
+  # Each section is written with a section ID byte followed by a size-prefixed payload.
+  #
+  # See: https://webassembly.github.io/spec/core/binary/modules.html#sections
   module SectionEncoder
     extend self
 
-    # Section IDs (from spec)
+    # Section ID enumeration mapping section types to their byte values.
+    #
+    # Each section in a WebAssembly binary is prefixed with a single-byte ID
+    # indicating its type.
     enum SectionID : UInt8
       Custom    =  0
       Type      =  1
@@ -24,7 +49,16 @@ module Awsm::Binary
       DataCount = 12 # Post-MVP
     end
 
-    # Encode type section
+    # Encodes the type section containing function type signatures.
+    #
+    # The type section defines all function signatures used in the module.
+    # Each type consists of parameter types and result types.
+    # Empty arrays are skipped (no section written).
+    #
+    # Binary format: section ID (1), size, vector of function types
+    #
+    # *writer* - The binary writer to write the section to
+    # *types* - Array of function type signatures
     def encode_type_section(writer : Writer, types : Array(FuncType)) : Nil
       return if types.empty?
 
@@ -35,7 +69,16 @@ module Awsm::Binary
       end
     end
 
-    # Encode import section
+    # Encodes the import section containing imported entities.
+    #
+    # Imports allow a WebAssembly module to use entities defined externally.
+    # Each import specifies a module name, entity name, and the entity's type.
+    # Empty arrays are skipped (no section written).
+    #
+    # Binary format: section ID (2), size, vector of imports
+    #
+    # *writer* - The binary writer to write the section to
+    # *imports* - Array of import declarations
     def encode_import_section(writer : Writer, imports : Array(AST::Import)) : Nil
       return if imports.empty?
 
@@ -66,7 +109,17 @@ module Awsm::Binary
       end
     end
 
-    # Encode function section (type indices for function bodies)
+    # Encodes the function section containing type indices for function definitions.
+    #
+    # The function section declares the types of all locally-defined functions.
+    # Each entry is an index into the type section. The actual function bodies
+    # are stored in the code section, with entries corresponding by position.
+    # Empty arrays are skipped (no section written).
+    #
+    # Binary format: section ID (3), size, vector of type indices
+    #
+    # *writer* - The binary writer to write the section to
+    # *type_indices* - Array of type indices for each function
     def encode_function_section(writer : Writer, type_indices : Array(UInt32)) : Nil
       return if type_indices.empty?
 
@@ -77,7 +130,16 @@ module Awsm::Binary
       end
     end
 
-    # Encode table section
+    # Encodes the table section containing table definitions.
+    #
+    # Tables are typed arrays of references used for indirect calls and other purposes.
+    # Each table has a type (element type and limits).
+    # Empty arrays are skipped (no section written).
+    #
+    # Binary format: section ID (4), size, vector of table types
+    #
+    # *writer* - The binary writer to write the section to
+    # *tables* - Array of table type definitions
     def encode_table_section(writer : Writer, tables : Array(TableType)) : Nil
       return if tables.empty?
 
@@ -88,7 +150,16 @@ module Awsm::Binary
       end
     end
 
-    # Encode memory section
+    # Encodes the memory section containing linear memory definitions.
+    #
+    # Linear memories are contiguous, mutable arrays of raw bytes. Each memory
+    # has initial and optional maximum page counts (1 page = 64KiB).
+    # Empty arrays are skipped (no section written).
+    #
+    # Binary format: section ID (5), size, vector of memory types
+    #
+    # *writer* - The binary writer to write the section to
+    # *memories* - Array of memory type definitions
     def encode_memory_section(writer : Writer, memories : Array(MemType)) : Nil
       return if memories.empty?
 
@@ -99,7 +170,16 @@ module Awsm::Binary
       end
     end
 
-    # Encode global section
+    # Encodes the global section containing global variable definitions.
+    #
+    # Globals are typed values that can be either mutable or immutable.
+    # Each global has a type and an initializer expression.
+    # Empty arrays are skipped (no section written).
+    #
+    # Binary format: section ID (6), size, vector of globals
+    #
+    # *writer* - The binary writer to write the section to
+    # *globals* - Array of global variable definitions
     def encode_global_section(writer : Writer, globals : Array(AST::Global)) : Nil
       return if globals.empty?
 
@@ -111,7 +191,16 @@ module Awsm::Binary
       end
     end
 
-    # Encode export section
+    # Encodes the export section containing exported entities.
+    #
+    # Exports make functions, tables, memories, and globals accessible externally.
+    # Each export has a name and references an entity by index.
+    # Empty arrays are skipped (no section written).
+    #
+    # Binary format: section ID (7), size, vector of exports
+    #
+    # *writer* - The binary writer to write the section to
+    # *exports* - Array of export declarations
     def encode_export_section(writer : Writer, exports : Array(AST::Export)) : Nil
       return if exports.empty?
 
@@ -124,7 +213,16 @@ module Awsm::Binary
       end
     end
 
-    # Encode start section
+    # Encodes the start section containing the start function index.
+    #
+    # The start section declares a function that is automatically executed when
+    # the module is instantiated. The function must have type [] → [].
+    # Nil values are skipped (no section written).
+    #
+    # Binary format: section ID (8), size, function index
+    #
+    # *writer* - The binary writer to write the section to
+    # *start_func* - Optional start function index (nil if no start function)
     def encode_start_section(writer : Writer, start_func : UInt32?) : Nil
       return unless start_func
 
@@ -133,7 +231,18 @@ module Awsm::Binary
       end
     end
 
-    # Encode element section
+    # Encodes the element section containing table initializers.
+    #
+    # Element segments initialize portions of tables with references. Supports
+    # active (initialize at instantiation), passive (used with table.init), and
+    # declarative (for validation only) modes. Uses appropriate encoding format
+    # based on table index and element type.
+    # Empty arrays are skipped (no section written).
+    #
+    # Binary format: section ID (9), size, vector of element segments
+    #
+    # *writer* - The binary writer to write the section to
+    # *elements* - Array of element segment definitions
     def encode_element_section(writer : Writer, elements : Array(AST::Element)) : Nil
       return if elements.empty?
 
@@ -180,7 +289,18 @@ module Awsm::Binary
       end
     end
 
-    # Encode code section (function bodies)
+    # Encodes the code section containing function bodies.
+    #
+    # The code section contains the actual bytecode for locally-defined functions.
+    # Each function body includes compressed local variable declarations and a
+    # sequence of instructions. Function bodies correspond by position to the
+    # function section's type indices.
+    # Empty arrays are skipped (no section written).
+    #
+    # Binary format: section ID (10), size, vector of function bodies
+    #
+    # *writer* - The binary writer to write the section to
+    # *functions* - Array of function definitions with bodies
     def encode_code_section(writer : Writer, functions : Array(AST::Function)) : Nil
       return if functions.empty?
 
@@ -192,7 +312,17 @@ module Awsm::Binary
       end
     end
 
-    # Encode data section
+    # Encodes the data section containing memory initializers.
+    #
+    # Data segments initialize portions of linear memory with byte sequences.
+    # Supports active (initialize at instantiation) and passive (used with memory.init)
+    # modes. Active segments include an offset expression.
+    # Empty arrays are skipped (no section written).
+    #
+    # Binary format: section ID (11), size, vector of data segments
+    #
+    # *writer* - The binary writer to write the section to
+    # *data* - Array of data segment definitions
     def encode_data_section(writer : Writer, data : Array(AST::Data)) : Nil
       return if data.empty?
 
@@ -215,7 +345,16 @@ module Awsm::Binary
       end
     end
 
-    # Encode custom section
+    # Encodes a custom section containing user-defined data.
+    #
+    # Custom sections contain arbitrary data with a name. They can appear anywhere
+    # in the module and are commonly used for debugging information, source maps,
+    # or other metadata. The WebAssembly runtime ignores unknown custom sections.
+    #
+    # Binary format: section ID (0), size, name, data bytes
+    #
+    # *writer* - The binary writer to write the section to
+    # *custom* - The custom section to encode
     def encode_custom_section(writer : Writer, custom : AST::CustomSection) : Nil
       write_section(writer, SectionID::Custom) do |section_writer|
         section_writer.write_name(custom.name)

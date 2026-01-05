@@ -1,5 +1,47 @@
 # WASI (WebAssembly System Interface) support
-# Supports both Preview 1 (snapshot1) and Preview 2 (component model)
+#
+# This module provides a comprehensive implementation of WASI (WebAssembly System Interface),
+# supporting both Preview 1 (snapshot1) and Preview 2 (component model) specifications.
+#
+# ## What is WASI?
+#
+# WASI is a standardized system interface for WebAssembly programs that enables:
+# - **Portability**: Run WebAssembly modules across different platforms
+# - **Security**: Capability-based security model with fine-grained permissions
+# - **Modularity**: Well-defined interfaces for system capabilities
+#
+# ## WASI Versions
+#
+# ### Preview 1 (snapshot1)
+# The current stable WASI version using function-level imports. It provides:
+# - File system access with preopened directories
+# - Standard I/O streams (stdin, stdout, stderr)
+# - Environment variables and command-line arguments
+# - Clock and random number generation
+#
+# ### Preview 2 (0.2.0)
+# The next-generation WASI using the component model. Key improvements:
+# - Resource-based APIs with proper lifetime management
+# - Async I/O support through pollables
+# - Better composition through component model
+# - More modular interface design
+#
+# ## Usage
+#
+# ```
+# # Create a WASI context with default settings
+# ctx = Awsm::WASI::Preview1::Context.build
+#   .default_cli
+#   .local_fs
+#   .build
+#
+# # Or use the legacy constructor
+# ctx = Awsm::WASI::Preview1::Context.new(
+#   args: ["program", "arg1"],
+#   env: {"VAR" => "value"},
+#   preopen_dirs: ["/tmp"]
+# )
+# ```
 
 # Common utilities shared between versions
 require "./wasi/common/types"
@@ -25,14 +67,23 @@ require "./wasi/preview2/interfaces/random/random"
 require "./wasi/preview2/interfaces/filesystem/types"
 require "./wasi/preview2/context"
 
+# The main WASI module providing system interfaces for WebAssembly
 module Awsm::WASI
-  # WASI version
+  # WASI version identifier
+  #
+  # Determines which WASI specification to use:
+  # - `Preview1`: Function-level imports (stable, widely supported)
+  # - `Preview2`: Component model interfaces (next-generation, evolving)
   enum Version
     Preview1 # wasi_snapshot_preview1 - function-level imports
     Preview2 # WASI 0.2.0 - component model interfaces
   end
 
   # Re-export Preview1 types as WASI types for backward compatibility
+  #
+  # These aliases provide a stable API surface while allowing the
+  # implementation to evolve. New code should prefer explicit
+  # `Preview1` or `Preview2` namespaces.
   alias Context = Preview1::Context
   alias CLI = Preview1::CLI
   alias Filesystem = Preview1::Filesystem

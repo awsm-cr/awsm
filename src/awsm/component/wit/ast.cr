@@ -1,6 +1,61 @@
 module Awsm::Component::WIT
+  # Abstract Syntax Tree structures for WIT (WebAssembly Interface Types).
+  #
+  # This module defines data structures that represent parsed WIT documents.
+  # WIT is a textual format for defining component interfaces, similar to
+  # how TypeScript or Protocol Buffers define type schemas.
+  #
+  # ## WIT Structure
+  #
+  # A WIT document consists of:
+  # - **Package declaration**: `package namespace:name@version;`
+  # - **Top-level items**: Interfaces, worlds, and use statements
+  #
+  # ### Interfaces
+  #
+  # Interfaces define collections of types and functions:
+  #
+  # ```wit
+  # interface http {
+  #   record request {
+  #     method: string,
+  #     uri: string,
+  #   }
+  #   send: func(req: request) -> string;
+  # }
+  # ```
+  #
+  # ### Worlds
+  #
+  # Worlds define the complete imports and exports of a component:
+  #
+  # ```wit
+  # world app {
+  #   import logger: interface { ... }
+  #   export run: func() -> string;
+  # }
+  # ```
+  #
+  # ## Type System
+  #
+  # WIT supports rich types:
+  # - **Primitives**: `bool`, `u8`-`u64`, `s8`-`s64`, `f32`, `f64`, `char`, `string`
+  # - **Compound**: `record`, `variant`, `enum`, `flags`
+  # - **Parameterized**: `list<T>`, `option<T>`, `result<T, E>`, `tuple<T...>`
+  # - **Resources**: Opaque handles to external state
   module AST
-    # Top-level WIT document
+    # Top-level WIT document.
+    #
+    # A document contains an optional package declaration and a list of
+    # top-level items (interfaces, worlds, use statements).
+    #
+    # ## Example
+    #
+    # ```
+    # doc = Document.new
+    # doc.package = Package.new("wasi", "http", "0.2.0")
+    # doc.items << Interface.new("request-handler", [...])
+    # ```
     class Document
       property package : Package?
       property items : Array(TopLevelItem)
@@ -31,7 +86,19 @@ module Awsm::Component::WIT
       end
     end
 
-    # Interface definition
+    # Interface definition grouping related types and functions.
+    #
+    # Interfaces are the primary way to organize functionality in WIT.
+    # They can contain type definitions, functions, and use statements.
+    #
+    # ## Example
+    #
+    # ```wit
+    # interface calculator {
+    #   add: func(a: s32, b: s32) -> s32;
+    #   subtract: func(a: s32, b: s32) -> s32;
+    # }
+    # ```
     class Interface
       property name : String
       property items : Array(InterfaceItem)
@@ -41,7 +108,20 @@ module Awsm::Component::WIT
       end
     end
 
-    # World definition
+    # World definition specifying complete component interface.
+    #
+    # A world defines what a component imports and exports. It represents
+    # the boundary of a component, declaring all external dependencies and
+    # provided functionality.
+    #
+    # ## Example
+    #
+    # ```wit
+    # world web-server {
+    #   import wasi:http/types;
+    #   export handle-request: func(req: request) -> response;
+    # }
+    # ```
     class World
       property name : String
       property items : Array(WorldItem)
@@ -209,7 +289,23 @@ module Awsm::Component::WIT
       end
     end
 
-    # Resource type
+    # Resource type representing opaque handles to external state.
+    #
+    # Resources enable components to work with stateful objects that are
+    # managed by the host or another component. Resources support:
+    # - Constructors (creating new instances)
+    # - Methods (operating on instances)
+    # - Static methods (associated functions)
+    #
+    # ## Example
+    #
+    # ```wit
+    # resource file {
+    #   constructor(path: string);
+    #   read: func() -> string;
+    #   static open: func(path: string) -> file;
+    # }
+    # ```
     class ResourceType
       property methods : Array(ResourceMethod)
 
@@ -235,7 +331,16 @@ module Awsm::Component::WIT
       end
     end
 
-    # Function definition
+    # Function definition with typed parameters and results.
+    #
+    # Functions in WIT have named parameters and can return multiple results.
+    # Unlike core WebAssembly, component functions support rich types.
+    #
+    # ## Example
+    #
+    # ```wit
+    # greet: func(name: string, formal: bool) -> string;
+    # ```
     class Function
       property name : String
       property params : Array(Param)

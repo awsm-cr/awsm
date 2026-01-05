@@ -1,5 +1,9 @@
 module Awsm::Text
-  # Location in source file for error reporting
+  # Represents a location in the source file for error reporting and debugging.
+  #
+  # This structure tracks the line number, column number, and byte offset
+  # of a token in the original source text. Used to provide meaningful
+  # error messages when parsing fails.
   struct Location
     getter line : Int32
     getter column : Int32
@@ -8,24 +12,45 @@ module Awsm::Text
     def initialize(@line, @column, @offset)
     end
 
+    # Returns a human-readable string representation of this location.
+    #
+    # ```
+    # loc = Location.new(10, 5, 123)
+    # loc.to_s # => "line 10, column 5"
+    # ```
     def to_s(io : IO)
       io << "line " << @line << ", column " << @column
     end
   end
 
-  # Token types for WAT format
+  # Enumeration of all token types recognized by the WAT lexer.
+  #
+  # The WebAssembly text format uses a variety of token types to represent
+  # different syntactic elements. This enum categorizes all possible token types.
   enum TokenType
-    LParen     # (
-    RParen     # )
-    Keyword    # module, func, i32, etc.
-    Identifier # $name
-    Integer    # 42, 0xFF, -10
-    Float      # 3.14, 0x1.5p+5, nan, inf
-    String     # "hello"
-    EOF
+    LParen     # Left parenthesis `(`
+    RParen     # Right parenthesis `)`
+    Keyword    # Keywords like `module`, `func`, `i32`, instruction names, etc.
+    Identifier # Identifiers starting with `$`, e.g., `$name`, `$add`
+    Integer    # Integer literals: `42`, `0xFF`, `-10`, `0x_FF_FF`
+    Float      # Float literals: `3.14`, `0x1.5p+5`, `nan`, `inf`, `-inf`
+    String     # String literals: `"hello"`, `"world\n"`
+    EOF        # End of file marker
   end
 
-  # A single token
+  # Represents a single token produced by the lexer.
+  #
+  # A token consists of a type (e.g., keyword, integer), the actual text value,
+  # and its location in the source file. Tokens are the basic building blocks
+  # consumed by the parser.
+  #
+  # ## Example
+  #
+  # ```
+  # loc = Location.new(1, 1, 0)
+  # token = Token.new(TokenType::Keyword, "module", loc)
+  # token.to_s # => "Keyword(\"module\")"
+  # ```
   struct Token
     getter type : TokenType
     getter value : String
@@ -34,12 +59,69 @@ module Awsm::Text
     def initialize(@type, @value, @location)
     end
 
+    # Returns a human-readable string representation of this token.
+    #
+    # ```
+    # token.to_s # => "Keyword(\"module\")"
+    # ```
     def to_s(io : IO)
       io << @type << "(\"" << @value << "\")"
     end
   end
 
-  # WAT lexer/tokenizer
+  # Lexical analyzer (tokenizer) for WebAssembly Text (WAT) format.
+  #
+  # The `Lexer` class performs lexical analysis on WAT source code, converting
+  # raw text into a stream of tokens. It handles:
+  #
+  # - S-expression delimiters (parentheses)
+  # - Keywords (module, func, i32, etc.)
+  # - Identifiers (starting with `$`)
+  # - Numeric literals (integers and floats, including hex notation)
+  # - String literals with escape sequences
+  # - Comments (line comments `;;` and block comments `(; ... ;)`)
+  # - Whitespace (automatically skipped)
+  #
+  # ## Example
+  #
+  # ```
+  # source = "(module (func $add (param i32 i32) (result i32) i32.add))"
+  # lexer = Lexer.new(source)
+  #
+  # # Get tokens one at a time
+  # token = lexer.next_token
+  # puts token # => LParen("(")
+  #
+  # # Or tokenize all at once
+  # tokens = lexer.tokenize
+  # ```
+  #
+  # ## WAT Syntax Elements
+  #
+  # The lexer recognizes these syntactic elements:
+  #
+  # - **Parentheses**: `(` and `)` for S-expressions
+  # - **Keywords**: Built-in identifiers like `module`, `func`, instruction names
+  # - **Identifiers**: User-defined names starting with `$` (e.g., `$add`)
+  # - **Integers**: Decimal (`42`, `-10`) or hex (`0xFF`, `0x_FF`)
+  # - **Floats**: Decimal (`3.14`), hex (`0x1.5p+5`), or special (`nan`, `inf`)
+  # - **Strings**: Quoted strings with escape sequences (`"hello\n"`)
+  # - **Comments**: Line (`;; comment`) or block (`(; comment ;)`) with nesting support
+  #
+  # ## Number Format
+  #
+  # Numbers can use underscores for readability:
+  # - `1_000_000` (decimal integer)
+  # - `0xFF_FF_FF` (hex integer)
+  # - `3.141_592` (decimal float)
+  #
+  # ## String Escapes
+  #
+  # Supported escape sequences in strings:
+  # - `\t`, `\n`, `\r` - Standard escapes
+  # - `\"`, `\'`, `\\` - Quote and backslash
+  # - `\XX` - Hex byte (e.g., `\0A` for newline)
+  # - `\u{...}` - Unicode codepoint (e.g., `\u{1F4A9}`)
   class Lexer
     @source : String
     @pos : Int32
@@ -47,6 +129,12 @@ module Awsm::Text
     @column : Int32
     @current_char : Char?
 
+    # Creates a new lexer for the given source string.
+    #
+    # ```
+    # source = "(module)"
+    # lexer = Lexer.new(source)
+    # ```
     def initialize(@source : String)
       @pos = 0
       @line = 1
@@ -317,7 +405,22 @@ module Awsm::Text
       raise "Unexpected EOF in string at #{loc}"
     end
 
-    # Get next token
+    # Returns the next token from the source.
+    #
+    # This method advances the lexer position and returns the next token found
+    # in the source. Whitespace and comments are automatically skipped.
+    #
+    # Returns an EOF token when the end of the source is reached.
+    #
+    # ## Example
+    #
+    # ```
+    # lexer = Lexer.new("(module)")
+    # lexer.next_token # => LParen("(")
+    # lexer.next_token # => Keyword("module")
+    # lexer.next_token # => RParen(")")
+    # lexer.next_token # => EOF("")
+    # ```
     def next_token : Token
       skip_whitespace_and_comments
 
@@ -405,7 +508,20 @@ module Awsm::Text
       raise "Unexpected character '#{c}' at #{loc}"
     end
 
-    # Peek at next token without consuming it
+    # Peeks at the next token without consuming it.
+    #
+    # This method returns the next token that would be returned by `next_token`,
+    # but does not advance the lexer position. The lexer state is saved and
+    # restored after peeking.
+    #
+    # ## Example
+    #
+    # ```
+    # lexer = Lexer.new("(module)")
+    # lexer.peek_token # => LParen("(")
+    # lexer.next_token # => LParen("(")  # Same token
+    # lexer.next_token # => Keyword("module")
+    # ```
     def peek_token : Token
       # Save state
       saved_pos = @pos
@@ -425,7 +541,18 @@ module Awsm::Text
       token
     end
 
-    # Tokenize entire source
+    # Tokenizes the entire source into an array of tokens.
+    #
+    # Repeatedly calls `next_token` until EOF is reached and returns all tokens
+    # including the final EOF token.
+    #
+    # ## Example
+    #
+    # ```
+    # lexer = Lexer.new("(module)")
+    # tokens = lexer.tokenize
+    # tokens.size # => 4  # LParen, Keyword, RParen, EOF
+    # ```
     def tokenize : Array(Token)
       tokens = [] of Token
       loop do
@@ -437,7 +564,11 @@ module Awsm::Text
     end
   end
 
-  # Lexer error
+  # Exception raised when lexical analysis fails.
+  #
+  # This exception is raised when the lexer encounters invalid syntax,
+  # such as unterminated strings, invalid escape sequences, or unexpected
+  # characters.
   class LexerError < Exception
   end
 end

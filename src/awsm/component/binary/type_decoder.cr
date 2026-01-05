@@ -1,7 +1,31 @@
 require "./reader"
 
 module Awsm::Component::Binary
-  # Decoder for component value types
+  # Decoder for component value types from binary format.
+  #
+  # Decodes component types from their binary representation into AST structures.
+  # Component types include primitives, compound types (records, variants), and
+  # parameterized types (lists, options, results).
+  #
+  # ## Type Encoding
+  #
+  # Each type starts with a single-byte opcode (from `ComponentValType`),
+  # followed by type-specific data:
+  #
+  # - **Primitives**: Just the opcode (e.g., `0x7f` for bool)
+  # - **Records**: Opcode + vector of (name, type) pairs
+  # - **Variants**: Opcode + vector of (name, optional type) pairs
+  # - **Lists**: Opcode + element type
+  # - **Options**: Opcode + some type
+  # - **Results**: Opcode + ok type + error type
+  #
+  # ## Usage
+  #
+  # ```
+  # reader = ComponentReader.new(bytes)
+  # decoder = TypeDecoder.new(reader)
+  # type = decoder.decode_valtype
+  # ```
   class TypeDecoder
     @reader : ComponentReader
 

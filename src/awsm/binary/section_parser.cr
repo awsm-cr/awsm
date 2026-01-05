@@ -3,11 +3,35 @@ require "./instruction_parser"
 require "../ast/module"
 
 module Awsm::Binary
-  # Parser for WASM module sections
+  # Parser for WebAssembly module sections.
+  #
+  # This module handles parsing individual sections of a WebAssembly binary module.
+  # Each section type (Type, Import, Function, etc.) has a dedicated parsing method
+  # that reads the binary data and constructs the corresponding AST nodes.
+  #
+  # WebAssembly modules are composed of sections that appear in a specific order:
+  # 1. Custom sections (can appear anywhere)
+  # 2. Type section - function type signatures
+  # 3. Import section - imported functions, tables, memories, and globals
+  # 4. Function section - type indices for function bodies
+  # 5. Table section - table definitions
+  # 6. Memory section - memory definitions
+  # 7. Global section - global variable definitions
+  # 8. Export section - exported entities
+  # 9. Start section - start function index
+  # 10. Element section - table initializers
+  # 11. Code section - function bodies
+  # 12. Data section - memory initializers
+  # 13. DataCount section - count of data segments (post-MVP)
+  #
+  # See: https://webassembly.github.io/spec/core/binary/modules.html#sections
   module SectionParser
     extend self
 
-    # Section IDs
+    # Section ID enumeration mapping section types to their byte values.
+    #
+    # Each section in a WebAssembly binary is prefixed with a single-byte ID
+    # indicating its type.
     enum SectionID : UInt8
       Custom    =  0
       Type      =  1
@@ -24,7 +48,18 @@ module Awsm::Binary
       DataCount = 12 # Post-MVP
     end
 
-    # Parse custom section
+    # Parses a custom section from the binary format.
+    #
+    # Custom sections contain user-defined data and have a name and arbitrary byte payload.
+    # They can appear anywhere in the module and are often used for debugging information,
+    # source maps, or other metadata.
+    #
+    # Binary format:
+    # - name (vector of bytes as UTF-8 string)
+    # - data (remaining bytes in section)
+    #
+    # *reader* - The binary reader positioned at the start of the custom section content
+    # *size* - The total size of the custom section in bytes
     def parse_custom_section(reader : Reader, size : UInt32) : AST::CustomSection
       name = reader.read_name
       # Read remaining bytes as data
@@ -33,12 +68,28 @@ module Awsm::Binary
       AST::CustomSection.new(name, data)
     end
 
-    # Parse type section
+    # Parses the type section containing function type signatures.
+    #
+    # The type section defines all function signatures used in the module,
+    # including those for imports, exports, and locally-defined functions.
+    # Each type consists of parameter types and result types.
+    #
+    # Binary format: vector of function types (parameter types → result types)
+    #
+    # *reader* - The binary reader positioned at the start of the type section content
     def parse_type_section(reader : Reader) : Array(FuncType)
       reader.read_vector { reader.read_func_type }
     end
 
-    # Parse import section
+    # Parses the import section containing imported entities.
+    #
+    # Imports allow a WebAssembly module to use entities (functions, tables, memories,
+    # globals) defined in other modules or the host environment. Each import specifies
+    # a module name, entity name, and the entity's type.
+    #
+    # Binary format: vector of imports (module name, entity name, import descriptor)
+    #
+    # *reader* - The binary reader positioned at the start of the import section content
     def parse_import_section(reader : Reader) : Array(AST::Import)
       reader.read_vector { parse_import(reader) }
     end
@@ -70,22 +121,51 @@ module Awsm::Binary
       end
     end
 
-    # Parse function section (just type indices)
+    # Parses the function section containing type indices for function definitions.
+    #
+    # The function section declares the types of all locally-defined functions in the module.
+    # Each entry is an index into the type section. The actual function bodies are stored
+    # in the code section, and entries correspond by position.
+    #
+    # Binary format: vector of type indices (u32)
+    #
+    # *reader* - The binary reader positioned at the start of the function section content
     def parse_function_section(reader : Reader) : Array(UInt32)
       reader.read_vector { reader.read_u32 }
     end
 
-    # Parse table section
+    # Parses the table section containing table definitions.
+    #
+    # Tables are typed arrays of references (e.g., function references) used for
+    # indirect calls and other purposes. Each table has a type (element type and limits).
+    #
+    # Binary format: vector of table types (element type, limits)
+    #
+    # *reader* - The binary reader positioned at the start of the table section content
     def parse_table_section(reader : Reader) : Array(TableType)
       reader.read_vector { reader.read_table_type }
     end
 
-    # Parse memory section
+    # Parses the memory section containing linear memory definitions.
+    #
+    # Linear memories are contiguous, mutable arrays of raw bytes. Each memory has
+    # initial and optional maximum page counts (1 page = 64KiB).
+    #
+    # Binary format: vector of memory types (limits)
+    #
+    # *reader* - The binary reader positioned at the start of the memory section content
     def parse_memory_section(reader : Reader) : Array(MemType)
       reader.read_vector { reader.read_mem_type }
     end
 
-    # Parse global section
+    # Parses the global section containing global variable definitions.
+    #
+    # Globals are typed values that can be either mutable or immutable. Each global
+    # has a type and an initializer expression that must be a constant expression.
+    #
+    # Binary format: vector of globals (global type, initializer expression)
+    #
+    # *reader* - The binary reader positioned at the start of the global section content
     def parse_global_section(reader : Reader) : Array(AST::Global)
       reader.read_vector { parse_global(reader) }
     end
@@ -96,7 +176,15 @@ module Awsm::Binary
       AST::Global.new(global_type, init)
     end
 
-    # Parse export section
+    # Parses the export section containing exported entities.
+    #
+    # Exports make functions, tables, memories, and globals accessible to the host
+    # environment or other modules. Each export has a name and references an entity
+    # by index.
+    #
+    # Binary format: vector of exports (name, external kind, entity index)
+    #
+    # *reader* - The binary reader positioned at the start of the export section content
     def parse_export_section(reader : Reader) : Array(AST::Export)
       reader.read_vector { parse_export(reader) }
     end
@@ -108,12 +196,29 @@ module Awsm::Binary
       AST::Export.new(name, kind, index)
     end
 
-    # Parse start section
+    # Parses the start section containing the start function index.
+    #
+    # The start section declares a function that is automatically executed when
+    # the module is instantiated, similar to a main() function. The function must
+    # have type [] → [] (no parameters or results).
+    #
+    # Binary format: function index (u32)
+    #
+    # *reader* - The binary reader positioned at the start of the start section content
     def parse_start_section(reader : Reader) : UInt32
       reader.read_u32
     end
 
-    # Parse element section
+    # Parses the element section containing table initializers.
+    #
+    # Element segments initialize portions of tables with references. They can be
+    # active (initialize at instantiation), passive (used with table.init), or
+    # declarative (for validation only). Supports multiple encoding formats from
+    # different WebAssembly proposals.
+    #
+    # Binary format: vector of element segments (mode, table index, offset, type, initializers)
+    #
+    # *reader* - The binary reader positioned at the start of the element section content
     def parse_element_section(reader : Reader) : Array(AST::Element)
       reader.read_vector { parse_element(reader) }
     end
@@ -175,7 +280,17 @@ module Awsm::Binary
       end
     end
 
-    # Parse code section
+    # Parses the code section containing function bodies.
+    #
+    # The code section contains the actual bytecode for locally-defined functions.
+    # Each function body includes local variable declarations and a sequence of
+    # instructions. Function bodies correspond by position to the function section's
+    # type indices.
+    #
+    # Binary format: vector of function bodies (size, locals, instructions)
+    #
+    # *reader* - The binary reader positioned at the start of the code section content
+    # *type_indices* - Array of type indices from the function section
     def parse_code_section(reader : Reader, type_indices : Array(UInt32)) : Array(AST::Function)
       count = reader.read_u32
       Array(AST::Function).new(count.to_i32) do |i|
@@ -200,7 +315,15 @@ module Awsm::Binary
       AST::Function.new(type_idx, locals, body)
     end
 
-    # Parse data section
+    # Parses the data section containing memory initializers.
+    #
+    # Data segments initialize portions of linear memory with byte sequences. They can be
+    # active (initialize at instantiation) or passive (used with memory.init). Active
+    # segments include an offset expression to determine where in memory to place the data.
+    #
+    # Binary format: vector of data segments (mode, memory index, offset, bytes)
+    #
+    # *reader* - The binary reader positioned at the start of the data section content
     def parse_data_section(reader : Reader) : Array(AST::Data)
       reader.read_vector { parse_data(reader) }
     end

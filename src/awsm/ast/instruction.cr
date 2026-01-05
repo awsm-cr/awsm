@@ -1,5 +1,31 @@
+# WebAssembly instruction definitions.
+#
+# This module contains the instruction set architecture for WebAssembly,
+# including all opcodes and instruction types. Instructions are the basic
+# units of execution in WebAssembly and are organized into categories:
+#
+# - Control instructions (block, loop, if, br, call, etc.)
+# - Parametric instructions (drop, select)
+# - Variable instructions (local.get, global.set, etc.)
+# - Memory instructions (load, store)
+# - Numeric instructions (constants, arithmetic, comparisons, conversions)
+# - Reference instructions (ref.null, ref.func)
+# - Table instructions (table.get, table.set)
+# - Bulk memory and table operations (memory.copy, table.init, etc.)
 module Awsm::AST
-  # WebAssembly instruction opcodes
+  # WebAssembly instruction opcodes.
+  #
+  # Each opcode corresponds to a specific instruction in the WebAssembly
+  # instruction set. Most opcodes are single-byte values, while some
+  # extended operations use multi-byte encodings (FC-prefixed opcodes).
+  #
+  # ```
+  # # Get opcode for i32.add
+  # opcode = Opcode::I32Add
+  #
+  # # Convert to WAT text format
+  # opcode.to_name # => "i32.add"
+  # ```
   enum Opcode : UInt16
     # Control instructions
     Unreachable  = 0x00
@@ -222,7 +248,19 @@ module Awsm::AST
     # These will be handled specially in the parser
   end
 
-  # Extended opcodes with 0xFC prefix (bulk memory and table operations)
+  # Extended opcodes with 0xFC prefix.
+  #
+  # These opcodes provide bulk memory operations, table operations, and
+  # saturating truncation instructions. They use a two-byte encoding where
+  # the first byte is 0xFC followed by the operation-specific byte.
+  #
+  # ```
+  # # Get FC opcode for memory.copy
+  # fc_opcode = FcOpcode::MemoryCopy
+  #
+  # # Convert to WAT text format
+  # fc_opcode.to_name # => "memory.copy"
+  # ```
   enum FcOpcode : UInt8
     # Saturating truncate operations
     I32TruncSatF32S = 0x00
@@ -248,7 +286,12 @@ module Awsm::AST
     TableSize = 0x10
     TableFill = 0x11
 
-    # Convert FC opcode to WAT text format name
+    # Converts the FC opcode to its WebAssembly Text (WAT) format name.
+    #
+    # ```
+    # FcOpcode::MemoryCopy.to_name # => "memory.copy"
+    # FcOpcode::TableInit.to_name  # => "table.init"
+    # ```
     def to_name : String
       case self
       when .i32_trunc_sat_f32_s? then "i32.trunc_sat_f32_s"
@@ -274,7 +317,14 @@ module Awsm::AST
       end
     end
 
-    # Parse WAT text format name to FC opcode
+    # Parses a WAT text format name to an FC opcode.
+    #
+    # Returns `nil` if the name doesn't match any FC opcode.
+    #
+    # ```
+    # FcOpcode.from_name("memory.copy") # => FcOpcode::MemoryCopy
+    # FcOpcode.from_name("unknown")     # => nil
+    # ```
     def self.from_name(name : String) : FcOpcode?
       case name
       when "i32.trunc_sat_f32_s" then I32TruncSatF32S
@@ -302,7 +352,13 @@ module Awsm::AST
   end
 
   enum Opcode
-    # This reopens the Opcode enum to add the to_name method
+    # Converts the opcode to its WebAssembly Text (WAT) format name.
+    #
+    # ```
+    # Opcode::I32Add.to_name     # => "i32.add"
+    # Opcode::LocalGet.to_name   # => "local.get"
+    # Opcode::MemoryGrow.to_name # => "memory.grow"
+    # ```
     def to_name : String
       case self
       # Control instructions
@@ -510,7 +566,15 @@ module Awsm::AST
       end
     end
 
-    # Parse WAT text format name to opcode
+    # Parses a WAT text format name to an opcode.
+    #
+    # Returns `nil` if the name doesn't match any opcode.
+    #
+    # ```
+    # Opcode.from_name("i32.add")   # => Opcode::I32Add
+    # Opcode.from_name("local.get") # => Opcode::LocalGet
+    # Opcode.from_name("unknown")   # => nil
+    # ```
     def self.from_name(name : String) : Opcode?
       case name
       # Control instructions
@@ -718,26 +782,51 @@ module Awsm::AST
     end
   end
 
-  # Block type for structured control flow
+  # Kind of block type for structured control flow.
   enum BlockTypeKind
+    # No result type (void)
     Empty
+    # Single value type result
     ValueType
+    # Function type by index (multi-value)
     TypeIndex
   end
 
+  # Block type specification for control flow instructions.
+  #
+  # Block types specify the signature of structured control flow instructions
+  # (block, loop, if). They can be empty (no results), have a single value type
+  # result, or reference a function type for multi-value results.
+  #
+  # ```
+  # # Empty block (no results)
+  # bt = BlockType.empty
+  #
+  # # Block returning i32
+  # bt = BlockType.value(ValueType::I32)
+  #
+  # # Block with multi-value signature from type section
+  # bt = BlockType.type_idx(0)
+  # ```
   struct BlockType
+    # Kind of block type
     getter kind : BlockTypeKind
+    # Value type (for single-value results)
     getter value_type : ValueType?
+    # Type index (for multi-value results)
     getter type_index : UInt32?
 
+    # Creates an empty block type (no results).
     def self.empty : BlockType
       new(BlockTypeKind::Empty, nil, nil)
     end
 
+    # Creates a block type with a single value type result.
     def self.value(vt : ValueType) : BlockType
       new(BlockTypeKind::ValueType, vt, nil)
     end
 
+    # Creates a block type referencing a function type by index.
     def self.type_idx(idx : UInt32) : BlockType
       new(BlockTypeKind::TypeIndex, nil, idx)
     end
@@ -746,16 +835,35 @@ module Awsm::AST
     end
   end
 
-  # Memory argument for load/store instructions
+  # Memory argument for load and store instructions.
+  #
+  # Specifies the alignment hint and offset for memory access instructions.
+  # The alignment is a power of 2 indicating the expected alignment, and the
+  # offset is added to the dynamic address on the stack.
+  #
+  # ```
+  # # Load with natural alignment (4 bytes) and offset 8
+  # memarg = MemArg.new(align: 2, offset: 8)
+  # ```
   struct MemArg
+    # Alignment hint (power of 2, e.g., 0=1 byte, 1=2 bytes, 2=4 bytes)
     getter align : UInt32
+    # Static offset added to the dynamic address
     getter offset : UInt32
 
+    # Creates a memory argument.
+    #
+    # - *align* : Alignment as power of 2
+    # - *offset* : Static offset in bytes
     def initialize(@align, @offset)
     end
   end
 
-  # Base class for all instructions
+  # Base class for all WebAssembly instructions.
+  #
+  # Instructions are the executable components of WebAssembly. Each instruction
+  # has an opcode and may have immediate operands. The base `Instruction` class
+  # is abstract; concrete instruction types extend it with specific operands.
   abstract class Instruction
     getter opcode : Opcode
 
@@ -763,271 +871,499 @@ module Awsm::AST
     end
   end
 
-  # Simple instructions with no immediate arguments
+  # Simple instruction with no immediate operands.
+  #
+  # Represents instructions that take no immediate arguments, such as
+  # arithmetic operations, comparisons, and simple control flow.
+  #
+  # Examples: nop, drop, i32.add, i32.eqz, return
   class SimpleInstruction < Instruction
+    # Creates a simple instruction with the given opcode.
     def initialize(opcode : Opcode)
       super(opcode)
     end
   end
 
-  # Block/loop instructions
+  # Structured control flow instruction (block or loop).
+  #
+  # Block and loop instructions create structured control flow with a specified
+  # result type. Blocks can be exited with br instructions, while loops can be
+  # continued with br instructions.
+  #
+  # ```
+  # # Block returning i32
+  # block = BlockInstruction.new(
+  #   Opcode::Block,
+  #   BlockType.value(ValueType::I32),
+  #   [I32ConstInstruction.new(42)]
+  # )
+  # ```
   class BlockInstruction < Instruction
+    # Result type of the block
     getter block_type : BlockType
+    # Instructions inside the block
     getter body : Array(Instruction)
 
+    # Creates a block or loop instruction.
     def initialize(opcode : Opcode, @block_type, @body)
       super(opcode)
     end
   end
 
-  # If instruction with optional else
+  # Conditional control flow instruction.
+  #
+  # The if instruction executes one of two instruction sequences based on a
+  # condition on the stack. It has a then branch (required) and an optional
+  # else branch.
+  #
+  # ```
+  # # If-else returning i32
+  # if_inst = IfInstruction.new(
+  #   BlockType.value(ValueType::I32),
+  #   [I32ConstInstruction.new(1)], # then branch
+  #   [I32ConstInstruction.new(0)]  # else branch
+  # )
+  # ```
   class IfInstruction < Instruction
+    # Result type of the if instruction
     getter block_type : BlockType
+    # Instructions in the then branch
     getter then_body : Array(Instruction)
+    # Instructions in the else branch (may be empty)
     getter else_body : Array(Instruction)
 
+    # Creates an if instruction.
     def initialize(@block_type, @then_body, @else_body)
       super(Opcode::If)
     end
   end
 
-  # Branch instruction
+  # Branch instruction (br or br_if).
+  #
+  # Branches to a label, exiting one or more nested blocks. The label index
+  # is relative to the current instruction (0 = innermost enclosing block).
+  #
+  # ```
+  # # Branch to the innermost enclosing block
+  # br = BrInstruction.new(Opcode::Br, 0)
+  #
+  # # Conditional branch
+  # br_if = BrInstruction.new(Opcode::BrIf, 0)
+  # ```
   class BrInstruction < Instruction
+    # Label index (0 = innermost enclosing block)
     getter label_idx : UInt32
 
+    # Creates a branch instruction.
     def initialize(opcode : Opcode, @label_idx)
       super(opcode)
     end
   end
 
-  # Branch table instruction
+  # Branch table instruction (br_table).
+  #
+  # Performs an indirect branch based on a value on the stack. Branches to
+  # one of the labels in the table, or the default label if the value is
+  # out of range.
+  #
+  # ```
+  # # Switch with cases 0, 1, 2, default
+  # br_table = BrTableInstruction.new([0, 1, 2], default_label: 3)
+  # ```
   class BrTableInstruction < Instruction
+    # Label targets for each case
     getter labels : Array(UInt32)
+    # Default label (if index out of range)
     getter default_label : UInt32
 
+    # Creates a branch table instruction.
     def initialize(@labels, @default_label)
       super(Opcode::BrTable)
     end
   end
 
-  # Call instruction
+  # Direct function call instruction.
+  #
+  # Calls a function by its index in the function index space (imports + locals).
+  #
+  # ```
+  # # Call function at index 0
+  # call = CallInstruction.new(0)
+  # ```
   class CallInstruction < Instruction
+    # Function index to call
     getter func_idx : UInt32
 
+    # Creates a call instruction.
     def initialize(@func_idx)
       super(Opcode::Call)
     end
   end
 
-  # Call indirect instruction
+  # Indirect function call instruction.
+  #
+  # Calls a function indirectly through a table. The function index is on
+  # the stack, and the type must match the specified type index.
+  #
+  # ```
+  # # Indirect call with type signature 0 from table 0
+  # call_indirect = CallIndirectInstruction.new(type_idx: 0, table_idx: 0)
+  # ```
   class CallIndirectInstruction < Instruction
+    # Type index (function signature)
     getter type_idx : UInt32
+    # Table index
     getter table_idx : UInt32
 
+    # Creates a call_indirect instruction.
     def initialize(@type_idx, @table_idx = 0_u32)
       super(Opcode::CallIndirect)
     end
   end
 
-  # Select with types
+  # Typed select instruction.
+  #
+  # Selects one of two values based on a condition, with explicit type annotation.
   class SelectTypedInstruction < Instruction
+    # Types of the selected values
     getter types : Array(ValueType)
 
+    # Creates a typed select instruction.
     def initialize(@types)
       super(Opcode::SelectTyped)
     end
   end
 
-  # Variable instructions (local.get, local.set, global.get, etc.)
+  # Variable access instruction.
+  #
+  # Accesses local or global variables (local.get, local.set, local.tee,
+  # global.get, global.set).
+  #
+  # ```
+  # # Get local variable at index 0
+  # local_get = VarInstruction.new(Opcode::LocalGet, 0)
+  # ```
   class VarInstruction < Instruction
+    # Variable index (local or global)
     getter index : UInt32
 
+    # Creates a variable instruction.
     def initialize(opcode : Opcode, @index)
       super(opcode)
     end
   end
 
-  # Table instructions
+  # Table access instruction.
+  #
+  # Accesses table elements (table.get, table.set).
   class TableInstruction < Instruction
+    # Table index
     getter table_idx : UInt32
 
+    # Creates a table instruction.
     def initialize(opcode : Opcode, @table_idx)
       super(opcode)
     end
   end
 
-  # Memory instructions (load/store)
+  # Memory load or store instruction.
+  #
+  # Loads or stores values from/to linear memory with alignment and offset.
+  #
+  # ```
+  # # i32.load with 4-byte alignment and offset 8
+  # load = MemoryInstruction.new(
+  #   Opcode::I32Load,
+  #   MemArg.new(align: 2, offset: 8)
+  # )
+  # ```
   class MemoryInstruction < Instruction
+    # Memory access parameters (alignment and offset)
     getter memarg : MemArg
 
+    # Creates a memory load or store instruction.
     def initialize(opcode : Opcode, @memarg)
       super(opcode)
     end
   end
 
-  # Memory size/grow
+  # Memory size or grow instruction.
+  #
+  # Queries or modifies the size of linear memory (memory.size, memory.grow).
   class MemorySizeGrowInstruction < Instruction
+    # Memory index
     getter mem_idx : UInt32
 
+    # Creates a memory size or grow instruction.
     def initialize(opcode : Opcode, @mem_idx = 0_u32)
       super(opcode)
     end
   end
 
-  # Constant instructions
+  # 32-bit integer constant instruction.
+  #
+  # Pushes a constant i32 value onto the stack.
+  #
+  # ```
+  # i32_const = I32ConstInstruction.new(42)
+  # ```
   class I32ConstInstruction < Instruction
+    # The constant value
     getter value : Int32
 
+    # Creates an i32.const instruction.
     def initialize(@value)
       super(Opcode::I32Const)
     end
   end
 
+  # 64-bit integer constant instruction.
+  #
+  # Pushes a constant i64 value onto the stack.
   class I64ConstInstruction < Instruction
+    # The constant value
     getter value : Int64
 
+    # Creates an i64.const instruction.
     def initialize(@value)
       super(Opcode::I64Const)
     end
   end
 
+  # 32-bit floating point constant instruction.
+  #
+  # Pushes a constant f32 value onto the stack.
   class F32ConstInstruction < Instruction
+    # The constant value
     getter value : Float32
 
+    # Creates an f32.const instruction.
     def initialize(@value)
       super(Opcode::F32Const)
     end
   end
 
+  # 64-bit floating point constant instruction.
+  #
+  # Pushes a constant f64 value onto the stack.
   class F64ConstInstruction < Instruction
+    # The constant value
     getter value : Float64
 
+    # Creates an f64.const instruction.
     def initialize(@value)
       super(Opcode::F64Const)
     end
   end
 
-  # Reference instructions
+  # Null reference constant instruction.
+  #
+  # Pushes a null reference of the specified type onto the stack.
+  #
+  # ```
+  # # null funcref
+  # ref_null = RefNullInstruction.new(ValueType::FuncRef)
+  # ```
   class RefNullInstruction < Instruction
+    # Reference type (FuncRef or ExternRef)
     getter ref_type : ValueType
 
+    # Creates a ref.null instruction.
     def initialize(@ref_type)
       super(Opcode::RefNull)
     end
   end
 
+  # Function reference instruction.
+  #
+  # Pushes a reference to a function onto the stack.
+  #
+  # ```
+  # # Reference to function at index 0
+  # ref_func = RefFuncInstruction.new(0)
+  # ```
   class RefFuncInstruction < Instruction
+    # Function index
     getter func_idx : UInt32
 
+    # Creates a ref.func instruction.
     def initialize(@func_idx)
       super(Opcode::RefFunc)
     end
   end
 
-  # FC-prefixed instructions (bulk memory and table operations)
+  # Generic FC-prefixed instruction.
+  #
+  # Base class for saturating truncation operations that don't have
+  # additional operands beyond the FC opcode.
   class FcInstruction < Instruction
+    # The FC opcode
     getter fc_opcode : FcOpcode
 
+    # Creates a generic FC instruction (for saturating truncations).
     def initialize(@fc_opcode)
       # Use a placeholder base opcode - FC instructions don't have single-byte opcodes
       super(Opcode::Nop)
     end
   end
 
-  # memory.init instruction
+  # Memory initialization instruction (memory.init).
+  #
+  # Copies data from a passive data segment to linear memory.
+  # Part of the bulk memory operations proposal.
+  #
+  # ```
+  # # Copy from data segment 0 to memory 0
+  # memory_init = MemoryInitInstruction.new(data_idx: 0, mem_idx: 0)
+  # ```
   class MemoryInitInstruction < Instruction
+    # Data segment index
     getter data_idx : UInt32
+    # Memory index
     getter mem_idx : UInt32
 
+    # Creates a memory.init instruction.
     def initialize(@data_idx, @mem_idx = 0_u32)
       super(Opcode::Nop)
     end
   end
 
-  # data.drop instruction
+  # Data segment drop instruction (data.drop).
+  #
+  # Prevents further use of a passive data segment, allowing its memory to be freed.
   class DataDropInstruction < Instruction
+    # Data segment index
     getter data_idx : UInt32
 
+    # Creates a data.drop instruction.
     def initialize(@data_idx)
       super(Opcode::Nop)
     end
   end
 
-  # memory.copy instruction
+  # Memory copy instruction (memory.copy).
+  #
+  # Copies data from one region of memory to another.
+  # Part of the bulk memory operations proposal.
   class MemoryCopyInstruction < Instruction
+    # Destination memory index
     getter dest_mem : UInt32
+    # Source memory index
     getter src_mem : UInt32
 
+    # Creates a memory.copy instruction.
     def initialize(@dest_mem = 0_u32, @src_mem = 0_u32)
       super(Opcode::Nop)
     end
   end
 
-  # memory.fill instruction
+  # Memory fill instruction (memory.fill).
+  #
+  # Fills a region of memory with a given byte value.
+  # Part of the bulk memory operations proposal.
   class MemoryFillInstruction < Instruction
+    # Memory index
     getter mem_idx : UInt32
 
+    # Creates a memory.fill instruction.
     def initialize(@mem_idx = 0_u32)
       super(Opcode::Nop)
     end
   end
 
-  # table.init instruction
+  # Table initialization instruction (table.init).
+  #
+  # Copies elements from a passive element segment to a table.
+  # Part of the bulk memory operations proposal.
+  #
+  # ```
+  # # Copy from element segment 0 to table 0
+  # table_init = TableInitInstruction.new(elem_idx: 0, table_idx: 0)
+  # ```
   class TableInitInstruction < Instruction
+    # Element segment index
     getter elem_idx : UInt32
+    # Table index
     getter table_idx : UInt32
 
+    # Creates a table.init instruction.
     def initialize(@elem_idx, @table_idx = 0_u32)
       super(Opcode::Nop)
     end
   end
 
-  # elem.drop instruction
+  # Element segment drop instruction (elem.drop).
+  #
+  # Prevents further use of a passive element segment.
   class ElemDropInstruction < Instruction
+    # Element segment index
     getter elem_idx : UInt32
 
+    # Creates an elem.drop instruction.
     def initialize(@elem_idx)
       super(Opcode::Nop)
     end
   end
 
-  # table.copy instruction
+  # Table copy instruction (table.copy).
+  #
+  # Copies elements from one table to another (or within the same table).
+  # Part of the bulk memory operations proposal.
   class TableCopyInstruction < Instruction
+    # Destination table index
     getter dest_table : UInt32
+    # Source table index
     getter src_table : UInt32
 
+    # Creates a table.copy instruction.
     def initialize(@dest_table = 0_u32, @src_table = 0_u32)
       super(Opcode::Nop)
     end
   end
 
-  # table.grow instruction
+  # Table grow instruction (table.grow).
+  #
+  # Grows a table by a specified number of elements.
   class TableGrowInstruction < Instruction
+    # Table index
     getter table_idx : UInt32
 
+    # Creates a table.grow instruction.
     def initialize(@table_idx = 0_u32)
       super(Opcode::Nop)
     end
   end
 
-  # table.size instruction
+  # Table size instruction (table.size).
+  #
+  # Returns the current size of a table.
   class TableSizeInstruction < Instruction
+    # Table index
     getter table_idx : UInt32
 
+    # Creates a table.size instruction.
     def initialize(@table_idx = 0_u32)
       super(Opcode::Nop)
     end
   end
 
-  # table.fill instruction
+  # Table fill instruction (table.fill).
+  #
+  # Fills a region of a table with a given value.
   class TableFillInstruction < Instruction
+    # Table index
     getter table_idx : UInt32
 
+    # Creates a table.fill instruction.
     def initialize(@table_idx = 0_u32)
       super(Opcode::Nop)
     end
   end
 
-  # Expression (sequence of instructions)
+  # Expression is a sequence of instructions.
+  #
+  # Expressions are used in various contexts: function bodies, global
+  # initializers, element segment offsets, and data segment offsets.
+  # In initializer contexts, the expression must be constant.
   alias Expression = Array(Instruction)
 end

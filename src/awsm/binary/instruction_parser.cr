@@ -2,12 +2,44 @@ require "./reader"
 require "../ast/instruction"
 
 module Awsm::Binary
-  # Parser for WebAssembly instructions
+  # Parser for WebAssembly instructions in the binary format.
+  #
+  # This module handles parsing individual WebAssembly instructions from their
+  # binary encoding. Instructions are the fundamental building blocks of WebAssembly
+  # code, performing operations like arithmetic, memory access, control flow, etc.
+  #
+  # WebAssembly instructions are encoded with:
+  # - A single-byte opcode (or multi-byte for extended opcodes like 0xFC prefix)
+  # - Optional immediate operands (indices, memory arguments, constants, etc.)
+  #
+  # Instructions are organized into categories:
+  # - Control: block, loop, if, br, return, call
+  # - Parametric: drop, select
+  # - Variable: local.get, local.set, global.get, global.set
+  # - Memory: load, store, memory.size, memory.grow
+  # - Numeric: const, arithmetic, comparison, conversion operations
+  # - Reference: ref.null, ref.func, ref.is_null
+  # - Table: table.get, table.set, and bulk operations
+  #
+  # See: https://webassembly.github.io/spec/core/binary/instructions.html
   module InstructionParser
     extend self
 
-    # Parse a sequence of instructions (an expression)
-    # Reads until END opcode (0x0B)
+    # Parses a sequence of instructions forming an expression.
+    #
+    # An expression is a sequence of instructions terminated by an END opcode (0x0B).
+    # Expressions are used in function bodies, initializers, and control structures.
+    #
+    # Binary format: instruction* END
+    #
+    # ```
+    # # Example: Parse a simple expression like (i32.const 42)
+    # # Binary: 0x41 0x2A 0x0B
+    # expr = InstructionParser.parse_expression(reader)
+    # # Returns: [I32ConstInstruction(42)]
+    # ```
+    #
+    # *reader* - The binary reader positioned at the start of the expression
     def parse_expression(reader : Reader) : AST::Expression
       instructions = [] of AST::Instruction
 
@@ -20,7 +52,26 @@ module Awsm::Binary
       instructions
     end
 
-    # Parse a single instruction
+    # Parses a single instruction from the binary format.
+    #
+    # Instructions consist of an opcode byte followed by zero or more immediate
+    # operands. The operand types and count depend on the specific opcode.
+    #
+    # Some instructions use a two-byte encoding with a 0xFC prefix for extended
+    # opcodes (bulk memory and table operations).
+    #
+    # Binary format: opcode [immediates...]
+    #
+    # ```
+    # # Example: Parse i32.const 42
+    # # Binary: 0x41 0x2A
+    # instr = InstructionParser.parse_instruction(reader)
+    # # Returns: I32ConstInstruction(42)
+    # ```
+    #
+    # *reader* - The binary reader positioned at the start of an instruction
+    #
+    # Raises `UnknownOpcode` if an invalid opcode is encountered.
     def parse_instruction(reader : Reader) : AST::Instruction
       opcode_byte = reader.read_byte
 

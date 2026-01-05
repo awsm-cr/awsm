@@ -2,7 +2,54 @@ require "./component_ast"
 require "./instance"
 
 module Awsm::Component
-  # Component linker - manages component imports and instantiation
+  # Component linker managing component imports and instantiation.
+  #
+  # The linker provides a registry for component imports and handles the
+  # instantiation process. It acts as a dependency resolver, ensuring that
+  # all component imports are satisfied before instantiation.
+  #
+  # ## Import Resolution
+  #
+  # Components declare imports that must be satisfied during instantiation.
+  # The linker maintains a flat namespace of import names to values:
+  #
+  # ```
+  # linker = ComponentLinker.new
+  #
+  # # Define imports
+  # linker.define("log", ExportKind::Function, func_addr)
+  # linker.define("config", ExportKind::Instance, instance_addr)
+  #
+  # # Instantiate component (imports are resolved automatically)
+  # instance = linker.instantiate(component)
+  # ```
+  #
+  # ## Instantiation Process
+  #
+  # When instantiating a component, the linker:
+  # 1. Processes type definitions
+  # 2. Resolves all imports from the registry
+  # 3. Instantiates nested components recursively
+  # 4. Creates component instances with arguments
+  # 5. Builds the export table
+  #
+  # ## Usage
+  #
+  # ```
+  # linker = ComponentLinker.new
+  #
+  # # Define host function import
+  # linker.define("host.log", ExportKind::Function, 0_u32)
+  #
+  # # Parse and instantiate component
+  # component = parser.parse(bytes)
+  # instance = linker.instantiate(component)
+  #
+  # # Access exports
+  # instance.export_names.each do |name|
+  #   puts "Export: #{name}"
+  # end
+  # ```
   class ComponentLinker
     # Registered imports (flat namespace, no module grouping)
     @imports : Hash(String, ComponentImport)

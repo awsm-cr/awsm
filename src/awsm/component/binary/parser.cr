@@ -3,7 +3,35 @@ require "./type_decoder"
 require "../component_ast"
 
 module Awsm::Component::Binary
-  # Parser for component binary format
+  # Parser for WebAssembly Component Model binary format.
+  #
+  # Parses a complete component binary into a `ComponentAST::Component` structure.
+  # The parser handles all component sections including modules, instances, types,
+  # canonicals, imports, and exports.
+  #
+  # ## Parsing Process
+  #
+  # 1. Validate the component preamble (magic, version, layer)
+  # 2. Read sections sequentially until EOF
+  # 3. For each section, parse according to section type
+  # 4. Build up the component AST structure
+  #
+  # ## Usage
+  #
+  # ```
+  # bytes = File.read("component.wasm")
+  # parser = Parser.new(bytes)
+  # component = parser.parse
+  #
+  # # Access parsed data
+  # puts "Imports: #{component.imports.size}"
+  # puts "Exports: #{component.exports.size}"
+  # ```
+  #
+  # ## Error Handling
+  #
+  # Raises `ComponentError` if the binary is malformed or contains
+  # unsupported features.
   class Parser
     @reader : ComponentReader
 
