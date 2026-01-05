@@ -7,12 +7,12 @@ describe "Start Function Support" do
     mod = Awsm::AST::Module.new
 
     # Add a memory to write to
-    mod.memories << Awsm::MemType.new(Awsm::Limits.new(1_u32))
+    mod.memories << Awsm::Types::MemType.new(Awsm::Types::Limits.new(1_u32))
 
     # Add a function type (no params, no results)
-    func_type = Awsm::FuncType.new(
-      Awsm::ResultType.new([] of Awsm::ValueType),
-      Awsm::ResultType.new([] of Awsm::ValueType)
+    func_type = Awsm::Types::FuncType.new(
+      Awsm::Types::ResultType.new([] of Awsm::Types::ValueType),
+      Awsm::Types::ResultType.new([] of Awsm::Types::ValueType)
     )
     mod.types << func_type
 
@@ -20,7 +20,7 @@ describe "Start Function Support" do
     # This proves the start function ran
     func = Awsm::AST::Function.new(
       0_u32,
-      [] of Awsm::ValueType,
+      [] of Awsm::Types::ValueType,
       [
         # i32.const 0 (address)
         Awsm::AST::I32ConstInstruction.new(0).as(Awsm::AST::Instruction),
@@ -54,7 +54,7 @@ describe "Start Function Support" do
   it "works without a start function" do
     # Module with no start function should instantiate normally
     mod = Awsm::AST::Module.new
-    mod.memories << Awsm::MemType.new(Awsm::Limits.new(1_u32))
+    mod.memories << Awsm::Types::MemType.new(Awsm::Types::Limits.new(1_u32))
 
     # No start function set (mod.start is nil)
 
@@ -71,19 +71,19 @@ describe "Start Function Support" do
 
   it "start function can call other functions" do
     mod = Awsm::AST::Module.new
-    mod.memories << Awsm::MemType.new(Awsm::Limits.new(1_u32))
+    mod.memories << Awsm::Types::MemType.new(Awsm::Types::Limits.new(1_u32))
 
     # Function type: () -> ()
-    func_type = Awsm::FuncType.new(
-      Awsm::ResultType.new([] of Awsm::ValueType),
-      Awsm::ResultType.new([] of Awsm::ValueType)
+    func_type = Awsm::Types::FuncType.new(
+      Awsm::Types::ResultType.new([] of Awsm::Types::ValueType),
+      Awsm::Types::ResultType.new([] of Awsm::Types::ValueType)
     )
     mod.types << func_type
 
     # Function 0: writes 100 to memory[0]
     func0 = Awsm::AST::Function.new(
       0_u32,
-      [] of Awsm::ValueType,
+      [] of Awsm::Types::ValueType,
       [
         Awsm::AST::I32ConstInstruction.new(0).as(Awsm::AST::Instruction),
         Awsm::AST::I32ConstInstruction.new(100).as(Awsm::AST::Instruction),
@@ -97,7 +97,7 @@ describe "Start Function Support" do
     # Function 1 (start): calls function 0
     func1 = Awsm::AST::Function.new(
       0_u32,
-      [] of Awsm::ValueType,
+      [] of Awsm::Types::ValueType,
       [
         Awsm::AST::CallInstruction.new(0_u32).as(Awsm::AST::Instruction),
       ]

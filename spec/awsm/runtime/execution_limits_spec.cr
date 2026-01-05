@@ -46,9 +46,9 @@ describe "Gas Metering" do
       executor.instruction_count.should eq(0)
 
       # Create a simple function with a few instructions
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([] of Awsm::ValueType),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([] of Awsm::Types::ValueType),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
 
       # i32.const 42, i32.const 1, i32.add, return
@@ -60,7 +60,7 @@ describe "Gas Metering" do
 
       code = Awsm::AST::Function.new(
         0_u32,
-        [] of Awsm::ValueType,
+        [] of Awsm::Types::ValueType,
         instructions
       )
 
@@ -84,9 +84,9 @@ describe "Gas Metering" do
       executor.operand_stack.push(Awsm::Runtime::Value.i32(2))
 
       # Manually increment by executing instructions
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([] of Awsm::ValueType),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([] of Awsm::Types::ValueType),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
 
       instructions = [
@@ -94,7 +94,7 @@ describe "Gas Metering" do
         Awsm::AST::I32ConstInstruction.new(2),
       ] of Awsm::AST::Instruction
 
-      code = Awsm::AST::Function.new(0_u32, [] of Awsm::ValueType, instructions)
+      code = Awsm::AST::Function.new(0_u32, [] of Awsm::Types::ValueType, instructions)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, code)
       wasm_func.store = store
       func_idx = store.add_function(wasm_func)
@@ -113,9 +113,9 @@ describe "Gas Metering" do
       limits = Awsm::Runtime::ExecutionLimits.new(max_instructions: 2_u64)
       executor = Awsm::Runtime::Executor.new(store, limits)
 
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([] of Awsm::ValueType),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([] of Awsm::Types::ValueType),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
 
       # 5 instructions - should exceed limit of 2
@@ -127,12 +127,12 @@ describe "Gas Metering" do
         Awsm::AST::SimpleInstruction.new(Awsm::AST::Opcode::I32Add),
       ] of Awsm::AST::Instruction
 
-      code = Awsm::AST::Function.new(0_u32, [] of Awsm::ValueType, instructions)
+      code = Awsm::AST::Function.new(0_u32, [] of Awsm::Types::ValueType, instructions)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, code)
       wasm_func.store = store
       func_idx = store.add_function(wasm_func)
 
-      expect_raises(Awsm::GasExhausted, /2/) do
+      expect_raises(Awsm::Error::GasExhausted, /2/) do
         executor.call(func_idx, [] of Awsm::Runtime::Value)
       end
     end
@@ -142,16 +142,16 @@ describe "Gas Metering" do
       limits = Awsm::Runtime::ExecutionLimits.new(max_instructions: 10_u64)
       executor = Awsm::Runtime::Executor.new(store, limits)
 
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([] of Awsm::ValueType),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([] of Awsm::Types::ValueType),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
 
       instructions = [
         Awsm::AST::I32ConstInstruction.new(42),
       ] of Awsm::AST::Instruction
 
-      code = Awsm::AST::Function.new(0_u32, [] of Awsm::ValueType, instructions)
+      code = Awsm::AST::Function.new(0_u32, [] of Awsm::Types::ValueType, instructions)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, code)
       wasm_func.store = store
       func_idx = store.add_function(wasm_func)
@@ -168,9 +168,9 @@ describe "Gas Metering" do
       executor = Awsm::Runtime::Executor.new(store, limits)
 
       # Create recursive function type
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32]),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32]),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
 
       # Recursive call: call 0, return
@@ -179,12 +179,12 @@ describe "Gas Metering" do
         Awsm::AST::CallInstruction.new(0_u32), # Recursive call
       ] of Awsm::AST::Instruction
 
-      code = Awsm::AST::Function.new(0_u32, [Awsm::ValueType::I32], instructions)
+      code = Awsm::AST::Function.new(0_u32, [Awsm::Types::ValueType::I32], instructions)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, code)
       wasm_func.store = store
       func_idx = store.add_function(wasm_func)
 
-      expect_raises(Awsm::CallStackLimitExceeded, /2/) do
+      expect_raises(Awsm::Error::CallStackLimitExceeded, /2/) do
         executor.call(func_idx, [Awsm::Runtime::Value.i32(5)])
       end
     end
@@ -198,16 +198,16 @@ describe "Gas Metering" do
       executor = Awsm::Runtime::Executor.new(store, limits)
 
       # Simple non-recursive function
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32]),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32]),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
 
       instructions = [
         Awsm::AST::VarInstruction.new(Awsm::AST::Opcode::LocalGet, 0_u32),
       ] of Awsm::AST::Instruction
 
-      code = Awsm::AST::Function.new(0_u32, [Awsm::ValueType::I32], instructions)
+      code = Awsm::AST::Function.new(0_u32, [Awsm::Types::ValueType::I32], instructions)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, code)
       wasm_func.store = store
       func_idx = store.add_function(wasm_func)
@@ -224,7 +224,7 @@ describe "Gas Metering" do
       executor = Awsm::Runtime::Executor.new(store, limits)
 
       # Create memory with 2 pages
-      memory = Awsm::Runtime::Memory.new(Awsm::Limits.new(2_u32, nil))
+      memory = Awsm::Runtime::Memory.new(Awsm::Types::Limits.new(2_u32, nil))
       mem_idx = store.add_memory(memory)
 
       # Try to grow by 4 pages (would be 6 total, exceeds limit of 5)
@@ -246,7 +246,7 @@ describe "Gas Metering" do
       limits = Awsm::Runtime::ExecutionLimits.new(max_memory_pages: 10_u32)
       executor = Awsm::Runtime::Executor.new(store, limits)
 
-      memory = Awsm::Runtime::Memory.new(Awsm::Limits.new(2_u32, nil))
+      memory = Awsm::Runtime::Memory.new(Awsm::Types::Limits.new(2_u32, nil))
       mem_idx = store.add_memory(memory)
 
       # Grow by 3 pages (total 5, within limit of 10)
@@ -270,7 +270,7 @@ describe "Gas Metering" do
       limits = Awsm::Runtime::ExecutionLimits.new(max_table_elements: 8_u32)
       executor = Awsm::Runtime::Executor.new(store, limits)
 
-      table_type = Awsm::TableType.new(Awsm::Limits.new(3_u32, nil), Awsm::ValueType::FuncRef)
+      table_type = Awsm::Types::TableType.new(Awsm::Types::Limits.new(3_u32, nil), Awsm::Types::ValueType::FuncRef)
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
 
@@ -294,7 +294,7 @@ describe "Gas Metering" do
       limits = Awsm::Runtime::ExecutionLimits.new(max_table_elements: 20_u32)
       executor = Awsm::Runtime::Executor.new(store, limits)
 
-      table_type = Awsm::TableType.new(Awsm::Limits.new(5_u32, nil), Awsm::ValueType::FuncRef)
+      table_type = Awsm::Types::TableType.new(Awsm::Types::Limits.new(5_u32, nil), Awsm::Types::ValueType::FuncRef)
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
 

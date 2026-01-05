@@ -13,7 +13,7 @@ module Awsm::Runtime
 
     # Define a host function
     # Returns self for chaining
-    def define_function(module_name : String, name : String, func_type : FuncType, &block : Array(Value) -> Array(Value)) : self
+    def define_function(module_name : String, name : String, func_type : Types::FuncType, &block : Array(Value) -> Array(Value)) : self
       module_imports = @imports[module_name] ||= {} of String => ImportValue
       callback = ->(args : Array(Value)) { block.call(args) }
       host_func = Store::HostFunction.new(func_type, callback)
@@ -24,9 +24,9 @@ module Awsm::Runtime
     # Convenience method for functions with specific signatures
     # For (i32) -> (i32)
     def define_func_i32_i32(module_name : String, name : String, &block : Int32 -> Int32) : self
-      func_type = FuncType.new(
-        ResultType.new([ValueType::I32]),
-        ResultType.new([ValueType::I32])
+      func_type = Types::FuncType.new(
+        Types::ResultType.new([Types::ValueType::I32]),
+        Types::ResultType.new([Types::ValueType::I32])
       )
       define_function(module_name, name, func_type) do |args|
         result = block.call(args[0].as_i32)
@@ -36,9 +36,9 @@ module Awsm::Runtime
 
     # For (i32, i32) -> (i32)
     def define_func_i32_i32__i32(module_name : String, name : String, &block : Int32, Int32 -> Int32) : self
-      func_type = FuncType.new(
-        ResultType.new([ValueType::I32, ValueType::I32]),
-        ResultType.new([ValueType::I32])
+      func_type = Types::FuncType.new(
+        Types::ResultType.new([Types::ValueType::I32, Types::ValueType::I32]),
+        Types::ResultType.new([Types::ValueType::I32])
       )
       define_function(module_name, name, func_type) do |args|
         result = block.call(args[0].as_i32, args[1].as_i32)
@@ -48,9 +48,9 @@ module Awsm::Runtime
 
     # For (i32) -> ()
     def define_func_i32(module_name : String, name : String, &block : Int32 -> Nil) : self
-      func_type = FuncType.new(
-        ResultType.new([ValueType::I32]),
-        ResultType.new([] of ValueType)
+      func_type = Types::FuncType.new(
+        Types::ResultType.new([Types::ValueType::I32]),
+        Types::ResultType.new([] of Types::ValueType)
       )
       define_function(module_name, name, func_type) do |args|
         block.call(args[0].as_i32)
@@ -60,9 +60,9 @@ module Awsm::Runtime
 
     # For () -> (i32)
     def define_func__i32(module_name : String, name : String, &block : -> Int32) : self
-      func_type = FuncType.new(
-        ResultType.new([] of ValueType),
-        ResultType.new([ValueType::I32])
+      func_type = Types::FuncType.new(
+        Types::ResultType.new([] of Types::ValueType),
+        Types::ResultType.new([Types::ValueType::I32])
       )
       define_function(module_name, name, func_type) do |args|
         result = block.call

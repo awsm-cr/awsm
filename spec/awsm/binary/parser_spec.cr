@@ -21,7 +21,7 @@ describe Awsm::Binary::Parser do
         0x01, 0x00, 0x00, 0x00,
       ]
 
-      expect_raises(Awsm::InvalidMagic) do
+      expect_raises(Awsm::Error::InvalidMagic) do
         Awsm::Binary::Parser.parse(bytes)
       end
     end
@@ -32,7 +32,7 @@ describe Awsm::Binary::Parser do
         0x02, 0x00, 0x00, 0x00, # Version: 2 (invalid)
       ]
 
-      expect_raises(Awsm::InvalidVersion) do
+      expect_raises(Awsm::Error::InvalidVersion) do
         Awsm::Binary::Parser.parse(bytes)
       end
     end
@@ -76,7 +76,7 @@ describe Awsm::Binary::Parser do
       func_type = mod.types[0]
       func_type.params.size.should eq(0)
       func_type.results.size.should eq(1)
-      func_type.results[0].should eq(Awsm::ValueType::I32)
+      func_type.results[0].should eq(Awsm::Types::ValueType::I32)
 
       # Check function
       func = mod.functions[0]
@@ -131,7 +131,7 @@ describe Awsm::Binary::Parser do
       mod.exports.size.should eq(1)
       export = mod.exports[0]
       export.name.should eq("add")
-      export.kind.should eq(Awsm::ExternalKind::Function)
+      export.kind.should eq(Awsm::Types::ExternalKind::Function)
       export.index.should eq(0)
     end
   end

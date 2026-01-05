@@ -77,7 +77,7 @@ module Awsm::Binary
     # Binary format: vector of function types (parameter types → result types)
     #
     # *reader* - The binary reader positioned at the start of the type section content
-    def parse_type_section(reader : Reader) : Array(FuncType)
+    def parse_type_section(reader : Reader) : Array(Types::FuncType)
       reader.read_vector { reader.read_func_type }
     end
 
@@ -117,7 +117,7 @@ module Awsm::Binary
         descriptor = AST::Import::GlobalImport.new(global_type)
         AST::Import.new(module_name, name, AST::Import::ImportKind::Global, descriptor)
       else
-        raise ParseError.new("Invalid import kind: 0x#{kind_byte.to_s(16)}")
+        raise Error::ParseError.new("Invalid import kind: 0x#{kind_byte.to_s(16)}")
       end
     end
 
@@ -142,7 +142,7 @@ module Awsm::Binary
     # Binary format: vector of table types (element type, limits)
     #
     # *reader* - The binary reader positioned at the start of the table section content
-    def parse_table_section(reader : Reader) : Array(TableType)
+    def parse_table_section(reader : Reader) : Array(Types::TableType)
       reader.read_vector { reader.read_table_type }
     end
 
@@ -154,7 +154,7 @@ module Awsm::Binary
     # Binary format: vector of memory types (limits)
     #
     # *reader* - The binary reader positioned at the start of the memory section content
-    def parse_memory_section(reader : Reader) : Array(MemType)
+    def parse_memory_section(reader : Reader) : Array(Types::MemType)
       reader.read_vector { reader.read_mem_type }
     end
 
@@ -191,7 +191,7 @@ module Awsm::Binary
 
     private def parse_export(reader : Reader) : AST::Export
       name = reader.read_name
-      kind = ExternalKind.from_byte(reader.read_byte)
+      kind = Types::ExternalKind.from_byte(reader.read_byte)
       index = reader.read_u32
       AST::Export.new(name, kind, index)
     end
@@ -233,14 +233,14 @@ module Awsm::Binary
           func_idx = reader.read_u32
           [AST::RefFuncInstruction.new(func_idx).as(AST::Instruction)]
         end
-        AST::Element.active(0_u32, offset, ValueType::FuncRef, init)
+        AST::Element.active(0_u32, offset, Types::ValueType::FuncRef, init)
       when 1                        # Passive, elemkind, funcidx expressions
         elemkind = reader.read_byte # 0x00 = funcref
         init = reader.read_vector do
           func_idx = reader.read_u32
           [AST::RefFuncInstruction.new(func_idx).as(AST::Instruction)]
         end
-        AST::Element.passive(ValueType::FuncRef, init)
+        AST::Element.passive(Types::ValueType::FuncRef, init)
       when 2 # Active with explicit table index, funcidx expressions
         table_idx = reader.read_u32
         offset = InstructionParser.parse_expression(reader)
@@ -249,18 +249,18 @@ module Awsm::Binary
           func_idx = reader.read_u32
           [AST::RefFuncInstruction.new(func_idx).as(AST::Instruction)]
         end
-        AST::Element.active(table_idx, offset, ValueType::FuncRef, init)
+        AST::Element.active(table_idx, offset, Types::ValueType::FuncRef, init)
       when 3 # Declarative, elemkind, funcidx expressions
         elemkind = reader.read_byte
         init = reader.read_vector do
           func_idx = reader.read_u32
           [AST::RefFuncInstruction.new(func_idx).as(AST::Instruction)]
         end
-        AST::Element.declarative(ValueType::FuncRef, init)
+        AST::Element.declarative(Types::ValueType::FuncRef, init)
       when 4 # Active with table index 0, expression initializers
         offset = InstructionParser.parse_expression(reader)
         init = reader.read_vector { InstructionParser.parse_expression(reader) }
-        AST::Element.active(0_u32, offset, ValueType::FuncRef, init)
+        AST::Element.active(0_u32, offset, Types::ValueType::FuncRef, init)
       when 5 # Passive, reftype, expression initializers
         ref_type = reader.read_value_type
         init = reader.read_vector { InstructionParser.parse_expression(reader) }
@@ -276,7 +276,7 @@ module Awsm::Binary
         init = reader.read_vector { InstructionParser.parse_expression(reader) }
         AST::Element.declarative(ref_type, init)
       else
-        raise ParseError.new("Invalid element flags: #{flags}")
+        raise Error::ParseError.new("Invalid element flags: #{flags}")
       end
     end
 
@@ -301,7 +301,7 @@ module Awsm::Binary
     private def parse_function_body(reader : Reader, type_idx : UInt32) : AST::Function
       size = reader.read_u32
       # Parse locals
-      locals = [] of ValueType
+      locals = [] of Types::ValueType
       local_count = reader.read_u32
       local_count.times do
         count = reader.read_u32
@@ -348,7 +348,7 @@ module Awsm::Binary
         init = reader.read_bytes(init_size.to_i32)
         AST::Data.active(mem_idx, offset, init)
       else
-        raise ParseError.new("Invalid data flags: #{flags}")
+        raise Error::ParseError.new("Invalid data flags: #{flags}")
       end
     end
 

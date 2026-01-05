@@ -13,16 +13,16 @@ describe "Awsm::Text::Printer" do
       mod = Awsm::AST::Module.new
 
       # Add function type: [] -> [i32]
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([] of Awsm::ValueType),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([] of Awsm::Types::ValueType),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
       mod.types << func_type
 
       # Add function with i32.const 42
       func = Awsm::AST::Function.new(
         type_idx: 0_u32,
-        locals: [] of Awsm::ValueType,
+        locals: [] of Awsm::Types::ValueType,
         body: [Awsm::AST::I32ConstInstruction.new(42)] of Awsm::AST::Instruction
       )
       mod.functions << func
@@ -40,16 +40,16 @@ describe "Awsm::Text::Printer" do
   describe "instruction printing" do
     it "prints simple instructions" do
       mod = Awsm::AST::Module.new
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([] of Awsm::ValueType),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([] of Awsm::Types::ValueType),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
       mod.types << func_type
 
       # Function with multiple instructions
       func = Awsm::AST::Function.new(
         type_idx: 0_u32,
-        locals: [] of Awsm::ValueType,
+        locals: [] of Awsm::Types::ValueType,
         body: [
           Awsm::AST::I32ConstInstruction.new(10),
           Awsm::AST::I32ConstInstruction.new(32),
@@ -68,20 +68,20 @@ describe "Awsm::Text::Printer" do
 
     it "prints block instructions" do
       mod = Awsm::AST::Module.new
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([] of Awsm::ValueType),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([] of Awsm::Types::ValueType),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
       mod.types << func_type
 
       # Function with block
       func = Awsm::AST::Function.new(
         type_idx: 0_u32,
-        locals: [] of Awsm::ValueType,
+        locals: [] of Awsm::Types::ValueType,
         body: [
           Awsm::AST::BlockInstruction.new(
             Awsm::AST::Opcode::Block,
-            Awsm::AST::BlockType.value(Awsm::ValueType::I32),
+            Awsm::AST::BlockType.value(Awsm::Types::ValueType::I32),
             [Awsm::AST::I32ConstInstruction.new(42)] of Awsm::AST::Instruction
           ),
         ] of Awsm::AST::Instruction
@@ -98,20 +98,20 @@ describe "Awsm::Text::Printer" do
 
     it "prints if/else instructions" do
       mod = Awsm::AST::Module.new
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32]),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32]),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
       mod.types << func_type
 
       # Function with if/else
       func = Awsm::AST::Function.new(
         type_idx: 0_u32,
-        locals: [] of Awsm::ValueType,
+        locals: [] of Awsm::Types::ValueType,
         body: [
           Awsm::AST::VarInstruction.new(Awsm::AST::Opcode::LocalGet, 0_u32),
           Awsm::AST::IfInstruction.new(
-            Awsm::AST::BlockType.value(Awsm::ValueType::I32),
+            Awsm::AST::BlockType.value(Awsm::Types::ValueType::I32),
             [Awsm::AST::I32ConstInstruction.new(1)] of Awsm::AST::Instruction,
             [Awsm::AST::I32ConstInstruction.new(0)] of Awsm::AST::Instruction
           ),
@@ -134,22 +134,22 @@ describe "Awsm::Text::Printer" do
   describe "module components" do
     it "prints exports" do
       mod = Awsm::AST::Module.new
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([] of Awsm::ValueType),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([] of Awsm::Types::ValueType),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
       mod.types << func_type
 
       func = Awsm::AST::Function.new(
         type_idx: 0_u32,
-        locals: [] of Awsm::ValueType,
+        locals: [] of Awsm::Types::ValueType,
         body: [Awsm::AST::I32ConstInstruction.new(42)] of Awsm::AST::Instruction
       )
       mod.functions << func
       mod.function_types << 0_u32
 
       # Export the function
-      export = Awsm::AST::Export.new("answer", Awsm::ExternalKind::Function, 0_u32)
+      export = Awsm::AST::Export.new("answer", Awsm::Types::ExternalKind::Function, 0_u32)
       mod.exports << export
 
       wat = Awsm::Text::Printer.print(mod)
@@ -161,9 +161,9 @@ describe "Awsm::Text::Printer" do
       mod = Awsm::AST::Module.new
 
       # Function type
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32]),
-        Awsm::ResultType.new([] of Awsm::ValueType)
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32]),
+        Awsm::Types::ResultType.new([] of Awsm::Types::ValueType)
       )
       mod.types << func_type
 
@@ -185,7 +185,7 @@ describe "Awsm::Text::Printer" do
       mod = Awsm::AST::Module.new
 
       # Add memory with min=1, max=10
-      memory = Awsm::MemType.new(Awsm::Limits.new(1_u32, 10_u32))
+      memory = Awsm::Types::MemType.new(Awsm::Types::Limits.new(1_u32, 10_u32))
       mod.memories << memory
 
       wat = Awsm::Text::Printer.print(mod)
@@ -198,7 +198,7 @@ describe "Awsm::Text::Printer" do
 
       # Mutable global initialized to 0
       global = Awsm::AST::Global.new(
-        Awsm::GlobalType.new(Awsm::ValueType::I32, true),
+        Awsm::Types::GlobalType.new(Awsm::Types::ValueType::I32, true),
         [Awsm::AST::I32ConstInstruction.new(0)] of Awsm::AST::Instruction
       )
       mod.globals << global

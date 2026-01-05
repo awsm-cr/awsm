@@ -171,9 +171,9 @@ module Awsm::Text
     end
 
     # Parse function type
-    private def parse_func_type : FuncType
-      params = [] of ValueType
-      results = [] of ValueType
+    private def parse_func_type : Types::FuncType
+      params = [] of Types::ValueType
+      results = [] of Types::ValueType
 
       while !current_is_rparen?
         expect_lparen
@@ -198,9 +198,9 @@ module Awsm::Text
         expect_rparen
       end
 
-      FuncType.new(
-        ResultType.new(params),
-        ResultType.new(results)
+      Types::FuncType.new(
+        Types::ResultType.new(params),
+        Types::ResultType.new(results)
       )
     end
 
@@ -288,9 +288,9 @@ module Awsm::Text
 
       # Parse type
       type_idx = nil
-      params = [] of ValueType
-      results = [] of ValueType
-      locals = [] of ValueType
+      params = [] of Types::ValueType
+      results = [] of Types::ValueType
+      locals = [] of Types::ValueType
 
       if current_is_lparen?
         peek = @lexer.peek_token
@@ -340,7 +340,7 @@ module Awsm::Text
 
       # If no explicit type, create one from params/results
       if type_idx.nil?
-        func_type = FuncType.new(ResultType.new(params), ResultType.new(results))
+        func_type = Types::FuncType.new(Types::ResultType.new(params), Types::ResultType.new(results))
         type_idx = find_or_add_type(mod, func_type)
       end
 
@@ -356,7 +356,7 @@ module Awsm::Text
 
       # Add exports
       exports.each do |export_name|
-        export = AST::Export.new(export_name, ExternalKind::Function, mod.functions.size.to_u32 - 1)
+        export = AST::Export.new(export_name, Types::ExternalKind::Function, mod.functions.size.to_u32 - 1)
         mod.exports << export
       end
     end
@@ -414,10 +414,10 @@ module Awsm::Text
       kind_keyword = expect_keyword
 
       kind = case kind_keyword
-             when "func"   then ExternalKind::Function
-             when "table"  then ExternalKind::Table
-             when "memory" then ExternalKind::Memory
-             when "global" then ExternalKind::Global
+             when "func"   then Types::ExternalKind::Function
+             when "table"  then Types::ExternalKind::Table
+             when "memory" then Types::ExternalKind::Memory
+             when "global" then Types::ExternalKind::Global
              else               raise "Unknown export kind: #{kind_keyword}"
              end
 
@@ -479,7 +479,7 @@ module Awsm::Text
         AST::Element::Mode::Active,
         table_idx,
         offset,
-        ValueType::FuncRef, # Element type for function references
+        Types::ValueType::FuncRef, # Element type for function references
         init
       )
       mod.elements << elem
@@ -849,20 +849,20 @@ module Awsm::Text
     end
 
     # Parse table type
-    private def parse_table_type : TableType
+    private def parse_table_type : Types::TableType
       limits = parse_limits
       elem_type = parse_value_type
-      TableType.new(limits, elem_type)
+      Types::TableType.new(limits, elem_type)
     end
 
     # Parse memory type
-    private def parse_mem_type : MemType
+    private def parse_mem_type : Types::MemType
       limits = parse_limits
-      MemType.new(limits)
+      Types::MemType.new(limits)
     end
 
     # Parse global type
-    private def parse_global_type : GlobalType
+    private def parse_global_type : Types::GlobalType
       mutable = false
       value_type = nil
 
@@ -876,35 +876,35 @@ module Awsm::Text
         value_type = parse_value_type
       end
 
-      GlobalType.new(value_type, mutable)
+      Types::GlobalType.new(value_type, mutable)
     end
 
     # Parse limits
-    private def parse_limits : Limits
+    private def parse_limits : Types::Limits
       min = parse_u32
       max = nil
       if current_is_integer?
         max = parse_u32
       end
-      Limits.new(min, max)
+      Types::Limits.new(min, max)
     end
 
     # Parse value type
-    private def parse_value_type : ValueType
+    private def parse_value_type : Types::ValueType
       keyword = expect_keyword
       case keyword
-      when "i32"       then ValueType::I32
-      when "i64"       then ValueType::I64
-      when "f32"       then ValueType::F32
-      when "f64"       then ValueType::F64
-      when "funcref"   then ValueType::FuncRef
-      when "externref" then ValueType::ExternRef
+      when "i32"       then Types::ValueType::I32
+      when "i64"       then Types::ValueType::I64
+      when "f32"       then Types::ValueType::F32
+      when "f64"       then Types::ValueType::F64
+      when "funcref"   then Types::ValueType::FuncRef
+      when "externref" then Types::ValueType::ExternRef
       else                  raise "Unknown value type: #{keyword}"
       end
     end
 
     # Parse index (can be numeric or symbolic name)
-    private def parse_index(kind : ExternalKind) : UInt32
+    private def parse_index(kind : Types::ExternalKind) : UInt32
       if current_is_identifier?
         name = consume_identifier
         case kind
@@ -1037,7 +1037,7 @@ module Awsm::Text
     end
 
     # Find or add type to module
-    private def find_or_add_type(mod : AST::Module, func_type : FuncType) : UInt32
+    private def find_or_add_type(mod : AST::Module, func_type : Types::FuncType) : UInt32
       # Check if type already exists
       mod.types.each_with_index do |existing_type, idx|
         if existing_type == func_type

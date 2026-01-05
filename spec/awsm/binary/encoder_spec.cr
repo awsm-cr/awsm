@@ -50,9 +50,9 @@ describe "Awsm::Binary::Encoder" do
       module_ast = Awsm::AST::Module.new
 
       # Add function type: [] -> [i32]
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([] of Awsm::ValueType),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([] of Awsm::Types::ValueType),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
       module_ast.types << func_type
 
@@ -63,13 +63,13 @@ describe "Awsm::Binary::Encoder" do
       ] of Awsm::AST::Instruction
       func = Awsm::AST::Function.new(
         type_idx: 0_u32,
-        locals: [] of Awsm::ValueType,
+        locals: [] of Awsm::Types::ValueType,
         body: func_body
       )
       module_ast.functions << func
 
       # Export the function
-      export = Awsm::AST::Export.new("answer", Awsm::ExternalKind::Function, 0_u32)
+      export = Awsm::AST::Export.new("answer", Awsm::Types::ExternalKind::Function, 0_u32)
       module_ast.exports << export
 
       # Encode it

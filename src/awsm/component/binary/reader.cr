@@ -40,7 +40,7 @@ module Awsm::Component::Binary
       # Magic bytes (same as core WASM) - raw little-endian u32
       magic = read_u32_le
       if magic != MAGIC_NUMBER
-        raise Awsm::InvalidMagic.new
+        raise Awsm::Error::InvalidMagic.new
       end
 
       # Version (0x0d for pre-standard components) - raw little-endian u32

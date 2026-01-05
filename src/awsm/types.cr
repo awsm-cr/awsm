@@ -3,7 +3,7 @@
 # This module contains the fundamental type definitions used throughout
 # the WebAssembly specification, including value types, function signatures,
 # memory and table limits, and import/export descriptors.
-module Awsm
+module Awsm::Types
   # WebAssembly value types.
   #
   # Value types classify individual values in WebAssembly. They are used
@@ -44,7 +44,7 @@ module Awsm
     def self.from_byte(byte : UInt8) : ValueType
       ValueType.new(byte)
     rescue
-      raise ParseError.new("Invalid value type: 0x#{byte.to_s(16)}")
+      raise Error::ParseError.new("Invalid value type: 0x#{byte.to_s(16)}")
     end
 
     # :nodoc:
@@ -372,7 +372,7 @@ module Awsm
     def self.from_byte(byte : UInt8) : ExternalKind
       ExternalKind.new(byte)
     rescue
-      raise ParseError.new("Invalid external kind: 0x#{byte.to_s(16)}")
+      raise Error::ParseError.new("Invalid external kind: 0x#{byte.to_s(16)}")
     end
 
     # Converts the external kind to its WebAssembly Text (WAT) format string.

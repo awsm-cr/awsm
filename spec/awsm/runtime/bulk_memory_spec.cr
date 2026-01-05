@@ -7,7 +7,7 @@ describe "Bulk Memory Operations" do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create memory
-      memory = Awsm::Runtime::Memory.new(Awsm::Limits.new(1_u32, nil))
+      memory = Awsm::Runtime::Memory.new(Awsm::Types::Limits.new(1_u32, nil))
       mem_idx = store.add_memory(memory)
 
       # Create data segment
@@ -35,7 +35,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      memory = Awsm::Runtime::Memory.new(Awsm::Limits.new(1_u32, nil))
+      memory = Awsm::Runtime::Memory.new(Awsm::Types::Limits.new(1_u32, nil))
       mem_idx = store.add_memory(memory)
 
       data = Bytes[1, 2, 3, 4, 5]
@@ -47,7 +47,7 @@ describe "Bulk Memory Operations" do
       executor.operand_stack.push(Awsm::Runtime::Value.i32(5))     # n
 
       instr = Awsm::AST::MemoryInitInstruction.new(data_idx, mem_idx)
-      expect_raises(Awsm::MemoryAccessOutOfBounds) do
+      expect_raises(Awsm::Error::MemoryAccessOutOfBounds) do
         executor.execute_memory_init(instr)
       end
     end
@@ -56,7 +56,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      memory = Awsm::Runtime::Memory.new(Awsm::Limits.new(1_u32, nil))
+      memory = Awsm::Runtime::Memory.new(Awsm::Types::Limits.new(1_u32, nil))
       mem_idx = store.add_memory(memory)
 
       data = Bytes[1, 2, 3, 4, 5]
@@ -98,7 +98,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      memory = Awsm::Runtime::Memory.new(Awsm::Limits.new(1_u32, nil))
+      memory = Awsm::Runtime::Memory.new(Awsm::Types::Limits.new(1_u32, nil))
       mem_idx = store.add_memory(memory)
 
       # Write initial data
@@ -126,7 +126,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      memory = Awsm::Runtime::Memory.new(Awsm::Limits.new(1_u32, nil))
+      memory = Awsm::Runtime::Memory.new(Awsm::Types::Limits.new(1_u32, nil))
       mem_idx = store.add_memory(memory)
 
       # Write initial data at positions 0-4
@@ -154,7 +154,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      memory = Awsm::Runtime::Memory.new(Awsm::Limits.new(1_u32, nil))
+      memory = Awsm::Runtime::Memory.new(Awsm::Types::Limits.new(1_u32, nil))
       mem_idx = store.add_memory(memory)
 
       executor.operand_stack.push(Awsm::Runtime::Value.i32(65535))
@@ -162,7 +162,7 @@ describe "Bulk Memory Operations" do
       executor.operand_stack.push(Awsm::Runtime::Value.i32(5))
 
       instr = Awsm::AST::MemoryCopyInstruction.new(mem_idx, mem_idx)
-      expect_raises(Awsm::MemoryAccessOutOfBounds) do
+      expect_raises(Awsm::Error::MemoryAccessOutOfBounds) do
         executor.execute_memory_copy(instr)
       end
     end
@@ -173,7 +173,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      memory = Awsm::Runtime::Memory.new(Awsm::Limits.new(1_u32, nil))
+      memory = Awsm::Runtime::Memory.new(Awsm::Types::Limits.new(1_u32, nil))
       mem_idx = store.add_memory(memory)
 
       # Fill: d=10, val=42, n=5
@@ -194,7 +194,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      memory = Awsm::Runtime::Memory.new(Awsm::Limits.new(1_u32, nil))
+      memory = Awsm::Runtime::Memory.new(Awsm::Types::Limits.new(1_u32, nil))
       mem_idx = store.add_memory(memory)
 
       executor.operand_stack.push(Awsm::Runtime::Value.i32(65535))
@@ -202,7 +202,7 @@ describe "Bulk Memory Operations" do
       executor.operand_stack.push(Awsm::Runtime::Value.i32(5))
 
       instr = Awsm::AST::MemoryFillInstruction.new(mem_idx)
-      expect_raises(Awsm::MemoryAccessOutOfBounds) do
+      expect_raises(Awsm::Error::MemoryAccessOutOfBounds) do
         executor.execute_memory_fill(instr)
       end
     end
@@ -214,7 +214,7 @@ describe "Bulk Memory Operations" do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create table
-      table_type = Awsm::TableType.new(Awsm::Limits.new(10_u32, nil), Awsm::ValueType::FuncRef)
+      table_type = Awsm::Types::TableType.new(Awsm::Types::Limits.new(10_u32, nil), Awsm::Types::ValueType::FuncRef)
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
 
@@ -242,7 +242,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      table_type = Awsm::TableType.new(Awsm::Limits.new(10_u32, nil), Awsm::ValueType::FuncRef)
+      table_type = Awsm::Types::TableType.new(Awsm::Types::Limits.new(10_u32, nil), Awsm::Types::ValueType::FuncRef)
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
 
@@ -285,7 +285,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      table_type = Awsm::TableType.new(Awsm::Limits.new(20_u32, nil), Awsm::ValueType::FuncRef)
+      table_type = Awsm::Types::TableType.new(Awsm::Types::Limits.new(20_u32, nil), Awsm::Types::ValueType::FuncRef)
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
 
@@ -314,7 +314,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      table_type = Awsm::TableType.new(Awsm::Limits.new(20_u32, nil), Awsm::ValueType::FuncRef)
+      table_type = Awsm::Types::TableType.new(Awsm::Types::Limits.new(20_u32, nil), Awsm::Types::ValueType::FuncRef)
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
 
@@ -344,7 +344,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      table_type = Awsm::TableType.new(Awsm::Limits.new(5_u32, 20_u32), Awsm::ValueType::FuncRef)
+      table_type = Awsm::Types::TableType.new(Awsm::Types::Limits.new(5_u32, 20_u32), Awsm::Types::ValueType::FuncRef)
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
 
@@ -367,7 +367,7 @@ describe "Bulk Memory Operations" do
       limits = Awsm::Runtime::ExecutionLimits.new(max_table_elements: 10_u32)
       executor = Awsm::Runtime::Executor.new(store, limits)
 
-      table_type = Awsm::TableType.new(Awsm::Limits.new(5_u32, 100_u32), Awsm::ValueType::FuncRef)
+      table_type = Awsm::Types::TableType.new(Awsm::Types::Limits.new(5_u32, 100_u32), Awsm::Types::ValueType::FuncRef)
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
 
@@ -388,7 +388,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      table_type = Awsm::TableType.new(Awsm::Limits.new(42_u32, nil), Awsm::ValueType::FuncRef)
+      table_type = Awsm::Types::TableType.new(Awsm::Types::Limits.new(42_u32, nil), Awsm::Types::ValueType::FuncRef)
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
 
@@ -404,7 +404,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      table_type = Awsm::TableType.new(Awsm::Limits.new(20_u32, nil), Awsm::ValueType::FuncRef)
+      table_type = Awsm::Types::TableType.new(Awsm::Types::Limits.new(20_u32, nil), Awsm::Types::ValueType::FuncRef)
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
 
@@ -426,7 +426,7 @@ describe "Bulk Memory Operations" do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      table_type = Awsm::TableType.new(Awsm::Limits.new(10_u32, nil), Awsm::ValueType::FuncRef)
+      table_type = Awsm::Types::TableType.new(Awsm::Types::Limits.new(10_u32, nil), Awsm::Types::ValueType::FuncRef)
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
 

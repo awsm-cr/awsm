@@ -57,33 +57,33 @@ module Awsm::Runtime
 
     # Accessors with type checking
     def as_i32 : Int32
-      raise TypeMismatch.new("i32", @kind.to_s) unless @kind.i32?
+      raise Error::TypeMismatch.new("i32", @kind.to_s) unless @kind.i32?
       @i32_val
     end
 
     def as_i64 : Int64
-      raise TypeMismatch.new("i64", @kind.to_s) unless @kind.i64?
+      raise Error::TypeMismatch.new("i64", @kind.to_s) unless @kind.i64?
       @i64_val
     end
 
     def as_f32 : Float32
-      raise TypeMismatch.new("f32", @kind.to_s) unless @kind.f32?
+      raise Error::TypeMismatch.new("f32", @kind.to_s) unless @kind.f32?
       @f32_val
     end
 
     def as_f64 : Float64
-      raise TypeMismatch.new("f64", @kind.to_s) unless @kind.f64?
+      raise Error::TypeMismatch.new("f64", @kind.to_s) unless @kind.f64?
       @f64_val
     end
 
     def as_func_ref : UInt32?
-      raise TypeMismatch.new("funcref", @kind.to_s) unless @kind.func_ref?
+      raise Error::TypeMismatch.new("funcref", @kind.to_s) unless @kind.func_ref?
       # Convert from 1-based internal representation: 0 = null, 1 = index 0, etc.
       @ref_val == 0_u32 ? nil : @ref_val - 1
     end
 
     def as_extern_ref : UInt32?
-      raise TypeMismatch.new("externref", @kind.to_s) unless @kind.extern_ref?
+      raise Error::TypeMismatch.new("externref", @kind.to_s) unless @kind.extern_ref?
       # Convert from 1-based internal representation: 0 = null, 1 = index 0, etc.
       @ref_val == 0_u32 ? nil : @ref_val - 1
     end

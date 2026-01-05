@@ -570,7 +570,7 @@ module Awsm::Component::WIT
         name = consume(TokenType::Identifier).value
         AST::TypeRef.new(name)
       else
-        raise ParseError.new("Expected type, got #{current_type}")
+        raise Awsm::Error::ParseError.new("Expected type, got #{current_type}")
       end
     end
 
@@ -608,19 +608,12 @@ module Awsm::Component::WIT
     # Consume a token of a specific type
     private def consume(type : TokenType) : Token
       if @current.type != type
-        raise ParseError.new("Expected #{type}, got #{@current.type} at #{@current.line}:#{@current.column}")
+        raise Awsm::Error::ParseError.new("Expected #{type}, got #{@current.type} at #{@current.line}:#{@current.column}")
       end
 
       token = @current
       advance
       token
     end
-  end
-
-  # Raised when the parser encounters unexpected syntax.
-  #
-  # Parse errors include information about what was expected and what was
-  # actually found, along with position information (line and column).
-  class ParseError < Exception
   end
 end

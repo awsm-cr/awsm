@@ -170,7 +170,7 @@ module Awsm::Text
     end
 
     # Print value type
-    private def print_value_type(vt : ValueType) : Nil
+    private def print_value_type(vt : Types::ValueType) : Nil
       case vt
       when .i32?
         @io << "i32"
@@ -188,7 +188,7 @@ module Awsm::Text
     end
 
     # Print function type definition
-    private def print_func_type_def(func_type : FuncType) : Nil
+    private def print_func_type_def(func_type : Types::FuncType) : Nil
       @io << "(type (func"
 
       # Parameters
@@ -449,28 +449,28 @@ module Awsm::Text
     end
 
     # Print table
-    private def print_table(table : TableType) : Nil
+    private def print_table(table : Types::TableType) : Nil
       @io << "(table "
       print_table_type(table)
       @io << ")"
     end
 
     # Print table type
-    private def print_table_type(table : TableType) : Nil
+    private def print_table_type(table : Types::TableType) : Nil
       print_limits(table.limits)
       @io << " "
       print_value_type(table.elem_type)
     end
 
     # Print memory
-    private def print_memory(mem : MemType) : Nil
+    private def print_memory(mem : Types::MemType) : Nil
       @io << "(memory "
       print_limits(mem.limits)
       @io << ")"
     end
 
     # Print limits
-    private def print_limits(limits : Limits) : Nil
+    private def print_limits(limits : Types::Limits) : Nil
       @io << limits.min
       if max = limits.max
         @io << " " << max
@@ -493,7 +493,7 @@ module Awsm::Text
     end
 
     # Print global type
-    private def print_global_type(gt : GlobalType) : Nil
+    private def print_global_type(gt : Types::GlobalType) : Nil
       if gt.mutable
         @io << "(mut "
         print_value_type(gt.value_type)

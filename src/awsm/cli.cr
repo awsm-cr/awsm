@@ -758,9 +758,9 @@ module Awsm
 
       # fd_write: Write to file descriptor (i32, i32, i32, i32) -> i32
       # Reads iovec structures from memory and writes to the specified file descriptor
-      fd_write_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      fd_write_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "fd_write", fd_write_type) do |args|
         fd = args[0].as_i32
@@ -813,9 +813,9 @@ module Awsm
       end
 
       # args_sizes_get: Get argument count and total size (i32, i32) -> i32
-      args_sizes_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      args_sizes_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "args_sizes_get", args_sizes_type) do |args|
         argc_ptr = args[0].as_i32
@@ -844,9 +844,9 @@ module Awsm
       end
 
       # args_get: Get arguments (i32, i32) -> i32
-      args_get_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      args_get_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "args_get", args_get_type) do |args|
         argv_ptr = args[0].as_i32
@@ -878,9 +878,9 @@ module Awsm
       end
 
       # environ_sizes_get: Get environment variable count and total size (i32, i32) -> i32
-      environ_sizes_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      environ_sizes_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "environ_sizes_get", environ_sizes_type) do |args|
         environc_ptr = args[0].as_i32
@@ -909,9 +909,9 @@ module Awsm
       end
 
       # environ_get: Get environment variables (i32, i32) -> i32
-      environ_get_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      environ_get_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "environ_get", environ_get_type) do |args|
         environ_ptr = args[0].as_i32
@@ -943,9 +943,9 @@ module Awsm
       end
 
       # clock_res_get: Get clock resolution (i32, i32) -> i32
-      clock_res_get_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      clock_res_get_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "clock_res_get", clock_res_get_type) do |args|
         clock_id = args[0].as_i32
@@ -966,9 +966,9 @@ module Awsm
       end
 
       # clock_time_get: Get current time (i32, i64, i32) -> i32
-      clock_time_get_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I64, ValueType::I32],
-        results: [ValueType::I32]
+      clock_time_get_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I64, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "clock_time_get", clock_time_get_type) do |args|
         clock_id = args[0].as_i32
@@ -996,9 +996,9 @@ module Awsm
       end
 
       # random_get: Get random bytes (i32, i32) -> i32
-      random_get_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      random_get_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "random_get", random_get_type) do |args|
         buf_ptr = args[0].as_i32
@@ -1026,9 +1026,9 @@ module Awsm
       end
 
       # fd_read: Read from file descriptor (i32, i32, i32, i32) -> i32
-      fd_read_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      fd_read_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "fd_read", fd_read_type) do |args|
         fd = args[0].as_i32
@@ -1078,9 +1078,9 @@ module Awsm
       end
 
       # fd_seek: Reposition file offset (i32, i64, i32, i32) -> i32
-      fd_seek_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I64, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      fd_seek_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I64, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "fd_seek", fd_seek_type) do |args|
         fd = args[0].as_i32
@@ -1112,9 +1112,9 @@ module Awsm
       end
 
       # fd_tell: Get current file position (i32, i32) -> i32
-      fd_tell_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      fd_tell_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "fd_tell", fd_tell_type) do |args|
         fd = args[0].as_i32
@@ -1136,9 +1136,9 @@ module Awsm
       end
 
       # fd_filestat_get: Get file stats (i32, i32) -> i32
-      fd_filestat_get_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      fd_filestat_get_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "fd_filestat_get", fd_filestat_get_type) do |args|
         fd = args[0].as_i32
@@ -1198,9 +1198,9 @@ module Awsm
       end
 
       # fd_fdstat_get: Get file descriptor stats (i32, i32) -> i32
-      fd_fdstat_get_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      fd_fdstat_get_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "fd_fdstat_get", fd_fdstat_get_type) do |args|
         fd = args[0].as_i32
@@ -1245,9 +1245,9 @@ module Awsm
       end
 
       # fd_prestat_get: Get preopen info (i32, i32) -> i32
-      fd_prestat_get_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      fd_prestat_get_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "fd_prestat_get", fd_prestat_get_type) do |args|
         fd = args[0].as_i32
@@ -1274,9 +1274,9 @@ module Awsm
       end
 
       # fd_prestat_dir_name: Get preopen directory name (i32, i32, i32) -> i32
-      fd_prestat_dir_name_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      fd_prestat_dir_name_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "fd_prestat_dir_name", fd_prestat_dir_name_type) do |args|
         fd = args[0].as_i32
@@ -1300,10 +1300,10 @@ module Awsm
       end
 
       # path_open: Open file by path - simplified version (i32, i32, i32, i32, i32, i64, i64, i32, i32) -> i32
-      path_open_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32,
-                 ValueType::I32, ValueType::I64, ValueType::I64, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      path_open_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32,
+                 Types::ValueType::I32, Types::ValueType::I64, Types::ValueType::I64, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "path_open", path_open_type) do |args|
         dirfd = args[0].as_i32
@@ -1344,9 +1344,9 @@ module Awsm
       end
 
       # path_filestat_get: Get file stats by path (i32, i32, i32, i32, i32) -> i32
-      path_filestat_get_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      path_filestat_get_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "path_filestat_get", path_filestat_get_type) do |args|
         dirfd = args[0].as_i32
@@ -1405,9 +1405,9 @@ module Awsm
       end
 
       # path_create_directory: Create directory (i32, i32, i32) -> i32
-      path_create_directory_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      path_create_directory_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "path_create_directory", path_create_directory_type) do |args|
         dirfd = args[0].as_i32
@@ -1426,9 +1426,9 @@ module Awsm
       end
 
       # path_remove_directory: Remove directory (i32, i32, i32) -> i32
-      path_remove_directory_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      path_remove_directory_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "path_remove_directory", path_remove_directory_type) do |args|
         dirfd = args[0].as_i32
@@ -1447,9 +1447,9 @@ module Awsm
       end
 
       # path_unlink_file: Delete file (i32, i32, i32) -> i32
-      path_unlink_file_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      path_unlink_file_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "path_unlink_file", path_unlink_file_type) do |args|
         dirfd = args[0].as_i32
@@ -1468,10 +1468,10 @@ module Awsm
       end
 
       # path_rename: Rename file or directory (i32, i32, i32, i32, i32, i32) -> i32
-      path_rename_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32, ValueType::I32,
-                 ValueType::I32, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      path_rename_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32,
+                 Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "path_rename", path_rename_type) do |args|
         old_dirfd = args[0].as_i32
@@ -1500,9 +1500,9 @@ module Awsm
       # sock_accept: Accept a connection (i32, i32, i32, i32) -> i32
       # Note: Socket support in Preview 1 requires file descriptor refactoring.
       # Use Preview 2 wasi:sockets interfaces for full socket support.
-      sock_accept_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      sock_accept_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "sock_accept", sock_accept_type) do |args|
         # Return ENOSYS (52) - function not supported
@@ -1511,9 +1511,9 @@ module Awsm
       end
 
       # sock_recv: Receive from socket (i32, i32, i32, i32, i32, i32) -> i32
-      sock_recv_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      sock_recv_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "sock_recv", sock_recv_type) do |args|
         # Return ENOSYS (52) - function not supported
@@ -1521,9 +1521,9 @@ module Awsm
       end
 
       # sock_send: Send to socket (i32, i32, i32, i32, i32) -> i32
-      sock_send_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      sock_send_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "sock_send", sock_send_type) do |args|
         # Return ENOSYS (52) - function not supported
@@ -1531,9 +1531,9 @@ module Awsm
       end
 
       # sock_shutdown: Shutdown socket (i32, i32) -> i32
-      sock_shutdown_type = FuncType.new(
-        params: [ValueType::I32, ValueType::I32],
-        results: [ValueType::I32]
+      sock_shutdown_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
       )
       linker.define_function("wasi_snapshot_preview1", "sock_shutdown", sock_shutdown_type) do |args|
         # Return ENOSYS (52) - function not supported

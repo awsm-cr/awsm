@@ -7,9 +7,9 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create a host function that doubles an i32
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32]),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32]),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
 
       callback = ->(args : Array(Awsm::Runtime::Value)) {
@@ -29,9 +29,9 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create a host function that adds two i32s
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32, Awsm::ValueType::I32]),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32, Awsm::Types::ValueType::I32]),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
 
       callback = ->(args : Array(Awsm::Runtime::Value)) {
@@ -52,16 +52,16 @@ describe Awsm::Runtime::Executor do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32]),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32]),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
 
       callback = ->(args : Array(Awsm::Runtime::Value)) { args }
       host_func = Awsm::Runtime::Store::HostFunction.new(func_type, callback)
       func_idx = store.add_function(host_func)
 
-      expect_raises(Awsm::WrongNumberOfArguments) do
+      expect_raises(Awsm::Error::WrongNumberOfArguments) do
         executor.call(func_idx, [] of Awsm::Runtime::Value)
       end
     end
@@ -146,7 +146,7 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create a memory
-      limits = Awsm::Limits.new(min: 1_u32, max: nil)
+      limits = Awsm::Types::Limits.new(min: 1_u32, max: nil)
       memory = Awsm::Runtime::Memory.new(limits)
       store.add_memory(memory)
 
@@ -162,7 +162,7 @@ describe Awsm::Runtime::Executor do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      limits = Awsm::Limits.new(min: 1_u32, max: nil)
+      limits = Awsm::Types::Limits.new(min: 1_u32, max: nil)
       memory = Awsm::Runtime::Memory.new(limits)
       store.add_memory(memory)
 
@@ -178,7 +178,7 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create a mutable global
-      global_type = Awsm::GlobalType.new(Awsm::ValueType::I32, true)
+      global_type = Awsm::Types::GlobalType.new(Awsm::Types::ValueType::I32, true)
       value = Awsm::Runtime::Value.i32(100)
       global = Awsm::Runtime::Store::GlobalInstance.new(global_type, value)
       global_idx = store.add_global(global)
@@ -196,14 +196,14 @@ describe Awsm::Runtime::Executor do
       store = Awsm::Runtime::Store.new
       executor = Awsm::Runtime::Executor.new(store)
 
-      global_type = Awsm::GlobalType.new(Awsm::ValueType::I32, false)
+      global_type = Awsm::Types::GlobalType.new(Awsm::Types::ValueType::I32, false)
       value = Awsm::Runtime::Value.i32(42)
       global = Awsm::Runtime::Store::GlobalInstance.new(global_type, value)
       global_idx = store.add_global(global)
 
       g = store.global(global_idx)
 
-      expect_raises(Awsm::ValidationError, /immutable/) do
+      expect_raises(Awsm::Error::ValidationError, /immutable/) do
         g.set(Awsm::Runtime::Value.i32(99))
       end
     end
@@ -261,7 +261,7 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create a ref.null instruction for funcref
-      instr = Awsm::AST::RefNullInstruction.new(Awsm::ValueType::FuncRef)
+      instr = Awsm::AST::RefNullInstruction.new(Awsm::Types::ValueType::FuncRef)
       executor.operand_stack.size.should eq(0)
 
       # Execute it manually
@@ -284,7 +284,7 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create a ref.null instruction for externref
-      instr = Awsm::AST::RefNullInstruction.new(Awsm::ValueType::ExternRef)
+      instr = Awsm::AST::RefNullInstruction.new(Awsm::Types::ValueType::ExternRef)
 
       # Execute it manually
       case instr.ref_type
@@ -371,9 +371,9 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create a table with 10 elements of funcref type
-      table_type = Awsm::TableType.new(
-        Awsm::Limits.new(min: 10_u32, max: 100_u32),
-        Awsm::ValueType::FuncRef
+      table_type = Awsm::Types::TableType.new(
+        Awsm::Types::Limits.new(min: 10_u32, max: 100_u32),
+        Awsm::Types::ValueType::FuncRef
       )
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
 
@@ -400,9 +400,9 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create a table
-      table_type = Awsm::TableType.new(
-        Awsm::Limits.new(min: 10_u32, max: 100_u32),
-        Awsm::ValueType::FuncRef
+      table_type = Awsm::Types::TableType.new(
+        Awsm::Types::Limits.new(min: 10_u32, max: 100_u32),
+        Awsm::Types::ValueType::FuncRef
       )
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
@@ -426,9 +426,9 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create a table
-      table_type = Awsm::TableType.new(
-        Awsm::Limits.new(min: 10_u32, max: 100_u32),
-        Awsm::ValueType::FuncRef
+      table_type = Awsm::Types::TableType.new(
+        Awsm::Types::Limits.new(min: 10_u32, max: 100_u32),
+        Awsm::Types::ValueType::FuncRef
       )
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
@@ -452,9 +452,9 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create a table and set an element
-      table_type = Awsm::TableType.new(
-        Awsm::Limits.new(min: 10_u32, max: 100_u32),
-        Awsm::ValueType::FuncRef
+      table_type = Awsm::Types::TableType.new(
+        Awsm::Types::Limits.new(min: 10_u32, max: 100_u32),
+        Awsm::Types::ValueType::FuncRef
       )
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table.set(4_u32, 50_u32) # Set element 4 to 50
@@ -481,9 +481,9 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create a function type (i32) -> (i32)
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32]),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32]),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
       type_idx = store.add_type(func_type)
 
@@ -495,9 +495,9 @@ describe Awsm::Runtime::Executor do
       func_idx = store.add_function(host_func)
 
       # Create a table and add the function reference
-      table_type = Awsm::TableType.new(
-        Awsm::Limits.new(min: 10_u32, max: 100_u32),
-        Awsm::ValueType::FuncRef
+      table_type = Awsm::Types::TableType.new(
+        Awsm::Types::Limits.new(min: 10_u32, max: 100_u32),
+        Awsm::Types::ValueType::FuncRef
       )
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table.set(3_u32, func_idx) # Put function at index 3
@@ -531,16 +531,16 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create a function type
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32]),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32]),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
       type_idx = store.add_type(func_type)
 
       # Create a table (elements are null by default)
-      table_type = Awsm::TableType.new(
-        Awsm::Limits.new(min: 10_u32, max: 100_u32),
-        Awsm::ValueType::FuncRef
+      table_type = Awsm::Types::TableType.new(
+        Awsm::Types::Limits.new(min: 10_u32, max: 100_u32),
+        Awsm::Types::ValueType::FuncRef
       )
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table_idx = store.add_table(table)
@@ -560,13 +560,13 @@ describe Awsm::Runtime::Executor do
       executor = Awsm::Runtime::Executor.new(store)
 
       # Create two different function types
-      type1 = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32]),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      type1 = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32]),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
-      type2 = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32, Awsm::ValueType::I32]),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      type2 = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32, Awsm::Types::ValueType::I32]),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
       type1_idx = store.add_type(type1)
       type2_idx = store.add_type(type2)
@@ -579,9 +579,9 @@ describe Awsm::Runtime::Executor do
       func_idx = store.add_function(host_func)
 
       # Put it in a table
-      table_type = Awsm::TableType.new(
-        Awsm::Limits.new(min: 10_u32, max: 100_u32),
-        Awsm::ValueType::FuncRef
+      table_type = Awsm::Types::TableType.new(
+        Awsm::Types::Limits.new(min: 10_u32, max: 100_u32),
+        Awsm::Types::ValueType::FuncRef
       )
       table = Awsm::Runtime::Store::TableInstance.new(table_type)
       table.set(0_u32, func_idx)

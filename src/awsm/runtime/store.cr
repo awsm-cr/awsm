@@ -38,7 +38,7 @@ module Awsm::Runtime
       # Returns the function's type signature.
       #
       # Returns the `FuncType` that describes the parameter and result types.
-      abstract def type : FuncType
+      abstract def type : Types::FuncType
 
       # Invokes the function with the given arguments.
       #
@@ -55,13 +55,13 @@ module Awsm::Runtime
     # a reference to their type signature and local variables.
     class WasmFunction < FunctionInstance
       # The function's type signature
-      getter type : FuncType
+      getter type : Types::FuncType
 
       # The function's AST representation containing the instruction body
       getter code : AST::Function
 
       # Flattened array of all locals (parameters + local variables)
-      getter locals : Array(ValueType)
+      getter locals : Array(Types::ValueType)
 
       @store : Store?
 
@@ -70,7 +70,7 @@ module Awsm::Runtime
       # Parameters:
       # - `type`: The function's type signature
       # - `code`: The AST representation of the function's code
-      def initialize(@type : FuncType, @code : AST::Function)
+      def initialize(@type : Types::FuncType, @code : AST::Function)
         # Expand local declarations into flat array
         @locals = @type.params.types.dup
         @code.locals.each do |local_type|
@@ -120,7 +120,7 @@ module Awsm::Runtime
     # ```
     class HostFunction < FunctionInstance
       # The function's type signature
-      getter type : FuncType
+      getter type : Types::FuncType
 
       @callback : Proc(Array(Value), Array(Value))
 
@@ -129,7 +129,7 @@ module Awsm::Runtime
       # Parameters:
       # - `type`: The function's type signature
       # - `callback`: A proc that takes an array of arguments and returns an array of results
-      def initialize(@type : FuncType, @callback : Proc(Array(Value), Array(Value)))
+      def initialize(@type : Types::FuncType, @callback : Proc(Array(Value), Array(Value)))
       end
 
       # Invokes the host function with the given arguments.
@@ -150,7 +150,7 @@ module Awsm::Runtime
     # that can't be stored in linear memory.
     class TableInstance
       # The table's type, including element type and size limits
-      getter table_type : TableType
+      getter table_type : Types::TableType
 
       @elements : Array(UInt32?)
 
@@ -161,7 +161,7 @@ module Awsm::Runtime
       #
       # Initializes the table with the minimum size specified in the type,
       # with all elements set to nil (null reference).
-      def initialize(@table_type : TableType)
+      def initialize(@table_type : Types::TableType)
         @elements = Array(UInt32?).new(table_type.limits.min, nil)
       end
 
@@ -199,7 +199,7 @@ module Awsm::Runtime
       # Returns the element value (function index or nil).
       # Raises `InvalidTableIndex` if the index is out of bounds.
       def get(index : UInt32) : UInt32?
-        raise InvalidTableIndex.new(index) if index >= size
+        raise Error::InvalidTableIndex.new(index) if index >= size
         @elements[index]
       end
 
@@ -211,7 +211,7 @@ module Awsm::Runtime
       #
       # Raises `InvalidTableIndex` if the index is out of bounds.
       def set(index : UInt32, value : UInt32?) : Nil
-        raise InvalidTableIndex.new(index) if index >= size
+        raise Error::InvalidTableIndex.new(index) if index >= size
         @elements[index] = value
       end
     end
@@ -222,7 +222,7 @@ module Awsm::Runtime
     # They provide module-wide state storage.
     class GlobalInstance
       # The global's type, including value type and mutability
-      getter global_type : GlobalType
+      getter global_type : Types::GlobalType
 
       @value : Value
 
@@ -231,7 +231,7 @@ module Awsm::Runtime
       # Parameters:
       # - `global_type`: The global's type specification
       # - `value`: The initial value for the global
-      def initialize(@global_type : GlobalType, @value : Value)
+      def initialize(@global_type : Types::GlobalType, @value : Value)
       end
 
       # Returns the current value of the global.
@@ -246,13 +246,13 @@ module Awsm::Runtime
       #
       # Raises `ValidationError` if attempting to modify an immutable global.
       def set(value : Value) : Nil
-        raise ValidationError.new("Cannot mutate immutable global") unless @global_type.mutable
+        raise Error::ValidationError.new("Cannot mutate immutable global") unless @global_type.mutable
         @value = value
       end
     end
 
     # Store contents
-    @types : Array(FuncType)
+    @types : Array(Types::FuncType)
     @functions : Array(FunctionInstance)
     @tables : Array(TableInstance)
     @memories : Array(Memory)
@@ -274,7 +274,7 @@ module Awsm::Runtime
 
     # Creates a new empty store.
     def initialize
-      @types = [] of FuncType
+      @types = [] of Types::FuncType
       @functions = [] of FunctionInstance
       @tables = [] of TableInstance
       @memories = [] of Memory
@@ -289,7 +289,7 @@ module Awsm::Runtime
     # - `type`: The function type to add
     #
     # Returns the index of the newly added type.
-    def add_type(type : FuncType) : UInt32
+    def add_type(type : Types::FuncType) : UInt32
       with_lock do
         @types << type
         (@types.size - 1).to_u32
@@ -303,9 +303,9 @@ module Awsm::Runtime
     #
     # Returns the function type at the specified index.
     # Raises `InvalidTypeIndex` if the index is out of bounds.
-    def type(index : UInt32) : FuncType
+    def type(index : UInt32) : Types::FuncType
       with_lock do
-        raise InvalidTypeIndex.new(index) if index >= @types.size
+        raise Error::InvalidTypeIndex.new(index) if index >= @types.size
         @types[index]
       end
     end
@@ -337,7 +337,7 @@ module Awsm::Runtime
     # Raises `InvalidFunctionIndex` if the index is out of bounds.
     def function(index : UInt32) : FunctionInstance
       with_lock do
-        raise InvalidFunctionIndex.new(index) if index >= @functions.size
+        raise Error::InvalidFunctionIndex.new(index) if index >= @functions.size
         @functions[index]
       end
     end
@@ -369,7 +369,7 @@ module Awsm::Runtime
     # Raises `InvalidTableIndex` if the index is out of bounds.
     def table(index : UInt32) : TableInstance
       with_lock do
-        raise InvalidTableIndex.new(index) if index >= @tables.size
+        raise Error::InvalidTableIndex.new(index) if index >= @tables.size
         @tables[index]
       end
     end
@@ -401,7 +401,7 @@ module Awsm::Runtime
     # Raises `InvalidMemoryIndex` if the index is out of bounds.
     def memory(index : UInt32) : Memory
       with_lock do
-        raise InvalidMemoryIndex.new(index) if index >= @memories.size
+        raise Error::InvalidMemoryIndex.new(index) if index >= @memories.size
         @memories[index]
       end
     end
@@ -433,7 +433,7 @@ module Awsm::Runtime
     # Raises `InvalidGlobalIndex` if the index is out of bounds.
     def global(index : UInt32) : GlobalInstance
       with_lock do
-        raise InvalidGlobalIndex.new(index) if index >= @globals.size
+        raise Error::InvalidGlobalIndex.new(index) if index >= @globals.size
         @globals[index]
       end
     end

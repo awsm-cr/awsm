@@ -28,7 +28,7 @@ describe Awsm::Component::Binary::Parser do
 
       parser = Awsm::Component::Binary::Parser.new(bytes)
 
-      expect_raises(Awsm::InvalidMagic) do
+      expect_raises(Awsm::Error::InvalidMagic) do
         parser.parse
       end
     end

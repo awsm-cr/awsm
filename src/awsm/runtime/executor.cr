@@ -88,7 +88,7 @@ module Awsm::Runtime
 
       # Validate argument count
       if args.size != func.type.params.types.size
-        raise WrongNumberOfArguments.new(
+        raise Error::WrongNumberOfArguments.new(
           func.type.params.types.size,
           args.size
         )
@@ -134,7 +134,7 @@ module Awsm::Runtime
       # Check call depth limit
       if max_depth = @limits.max_call_depth
         if @control_stack.size >= max_depth
-          raise CallStackLimitExceeded.new(max_depth)
+          raise Error::CallStackLimitExceeded.new(max_depth)
         end
       end
 
@@ -210,7 +210,7 @@ module Awsm::Runtime
       @instruction_count += 1
       if max_instr = @limits.max_instructions
         if @instruction_count > max_instr
-          raise GasExhausted.new(max_instr)
+          raise Error::GasExhausted.new(max_instr)
         end
       end
 
@@ -282,7 +282,7 @@ module Awsm::Runtime
       when .nop?
         # Do nothing
       when .unreachable?
-        raise Unreachable.new
+        raise Error::Unreachable.new
       when .return?
         # Return is handled as a branch to the function frame
         depth = @control_stack.size - 1
@@ -311,22 +311,22 @@ module Awsm::Runtime
       when .i32_div_s?
         b = @operand_stack.pop_i32
         a = @operand_stack.pop_i32
-        raise DivisionByZero.new if b == 0
+        raise Error::DivisionByZero.new if b == 0
         @operand_stack.push(Value.i32(a // b))
       when .i32_div_u?
         b = @operand_stack.pop_i32.to_u32
         a = @operand_stack.pop_i32.to_u32
-        raise DivisionByZero.new if b == 0
+        raise Error::DivisionByZero.new if b == 0
         @operand_stack.push(Value.i32((a // b).to_i32))
       when .i32_rem_s?
         b = @operand_stack.pop_i32
         a = @operand_stack.pop_i32
-        raise DivisionByZero.new if b == 0
+        raise Error::DivisionByZero.new if b == 0
         @operand_stack.push(Value.i32(a % b))
       when .i32_rem_u?
         b = @operand_stack.pop_i32.to_u32
         a = @operand_stack.pop_i32.to_u32
-        raise DivisionByZero.new if b == 0
+        raise Error::DivisionByZero.new if b == 0
         @operand_stack.push(Value.i32((a % b).to_i32))
 
         # i32 bitwise
@@ -446,22 +446,22 @@ module Awsm::Runtime
       when .i64_div_s?
         b = @operand_stack.pop_i64
         a = @operand_stack.pop_i64
-        raise DivisionByZero.new if b == 0
+        raise Error::DivisionByZero.new if b == 0
         @operand_stack.push(Value.i64(a // b))
       when .i64_div_u?
         b = @operand_stack.pop_i64.to_u64
         a = @operand_stack.pop_i64.to_u64
-        raise DivisionByZero.new if b == 0
+        raise Error::DivisionByZero.new if b == 0
         @operand_stack.push(Value.i64((a // b).to_i64))
       when .i64_rem_s?
         b = @operand_stack.pop_i64
         a = @operand_stack.pop_i64
-        raise DivisionByZero.new if b == 0
+        raise Error::DivisionByZero.new if b == 0
         @operand_stack.push(Value.i64(a % b))
       when .i64_rem_u?
         b = @operand_stack.pop_i64.to_u64
         a = @operand_stack.pop_i64.to_u64
-        raise DivisionByZero.new if b == 0
+        raise Error::DivisionByZero.new if b == 0
         @operand_stack.push(Value.i64((a % b).to_i64))
 
         # i64 bitwise
@@ -806,7 +806,7 @@ module Awsm::Runtime
                   when .extern_ref?
                     ref.as_extern_ref.nil?
                   else
-                    raise TypeMismatch.new("reference", ref.kind.to_s)
+                    raise Error::TypeMismatch.new("reference", ref.kind.to_s)
                   end
         @operand_stack.push(Value.i32(is_null ? 1 : 0))
       else
@@ -818,13 +818,13 @@ module Awsm::Runtime
     private def execute_var(instr : AST::VarInstruction) : Nil
       case instr.opcode
       when .local_get?
-        raise InvalidLocalIndex.new(instr.index) if instr.index >= @locals.size
+        raise Error::InvalidLocalIndex.new(instr.index) if instr.index >= @locals.size
         @operand_stack.push(@locals[instr.index])
       when .local_set?
-        raise InvalidLocalIndex.new(instr.index) if instr.index >= @locals.size
+        raise Error::InvalidLocalIndex.new(instr.index) if instr.index >= @locals.size
         @locals[instr.index] = @operand_stack.pop
       when .local_tee?
-        raise InvalidLocalIndex.new(instr.index) if instr.index >= @locals.size
+        raise Error::InvalidLocalIndex.new(instr.index) if instr.index >= @locals.size
         val = @operand_stack.peek
         @locals[instr.index] = val
       when .global_get?
@@ -1093,14 +1093,14 @@ module Awsm::Runtime
       func_idx = table.get(table_elem_idx)
 
       # Check if element is null (uninitialized)
-      raise UninitializedElement.new(table_elem_idx) if func_idx.nil?
+      raise Error::UninitializedElement.new(table_elem_idx) if func_idx.nil?
 
       # Get the function
       func = @store.function(func_idx)
 
       # Verify the function type matches the expected type
       unless func.type == expected_type
-        raise IndirectCallTypeMismatch.new
+        raise Error::IndirectCallTypeMismatch.new
       end
 
       # Pop arguments
@@ -1304,7 +1304,7 @@ module Awsm::Runtime
                    when .func_ref?
                      val.as_func_ref
                    else
-                     raise TypeMismatch.new("funcref", val.kind.to_s)
+                     raise Error::TypeMismatch.new("funcref", val.kind.to_s)
                    end
 
         table.set(index, func_idx)
@@ -1366,7 +1366,7 @@ module Awsm::Runtime
 
       # Check bounds
       if s + n > data_segment.size || d + n > memory.byte_size
-        raise MemoryAccessOutOfBounds.new(d, n, memory.byte_size.to_u32)
+        raise Error::MemoryAccessOutOfBounds.new(d, n, memory.byte_size.to_u32)
       end
 
       # Copy from data segment to memory
@@ -1391,7 +1391,7 @@ module Awsm::Runtime
 
       # Check bounds
       if s + n > src_memory.byte_size || d + n > dest_memory.byte_size
-        raise MemoryAccessOutOfBounds.new(d, n, dest_memory.byte_size.to_u32)
+        raise Error::MemoryAccessOutOfBounds.new(d, n, dest_memory.byte_size.to_u32)
       end
 
       # Handle overlapping regions correctly
@@ -1421,7 +1421,7 @@ module Awsm::Runtime
 
       # Check bounds
       if d + n > memory.byte_size
-        raise MemoryAccessOutOfBounds.new(d, n, memory.byte_size.to_u32)
+        raise Error::MemoryAccessOutOfBounds.new(d, n, memory.byte_size.to_u32)
       end
 
       # Fill memory
@@ -1510,7 +1510,7 @@ module Awsm::Runtime
                  when .func_ref?
                    val.as_func_ref
                  else
-                   raise TypeMismatch.new("funcref", val.kind.to_s)
+                   raise Error::TypeMismatch.new("funcref", val.kind.to_s)
                  end
 
       result = table.grow(delta, init_val)
@@ -1536,7 +1536,7 @@ module Awsm::Runtime
                  when .func_ref?
                    val.as_func_ref
                  else
-                   raise TypeMismatch.new("funcref", val.kind.to_s)
+                   raise Error::TypeMismatch.new("funcref", val.kind.to_s)
                  end
 
       # Check bounds
@@ -1551,7 +1551,7 @@ module Awsm::Runtime
     end
 
     # Get default value for a type
-    private def default_value(type : ValueType) : Value
+    private def default_value(type : Types::ValueType) : Value
       case type
       when .i32?        then Value.i32(0)
       when .i64?        then Value.i64(0_i64)

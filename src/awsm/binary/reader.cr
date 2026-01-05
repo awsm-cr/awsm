@@ -14,7 +14,7 @@ module Awsm::Binary
     # Read a single byte
     def read_byte : UInt8
       byte = @io.read_byte
-      raise UnexpectedEnd.new("byte") if byte.nil?
+      raise Error::UnexpectedEnd.new("byte") if byte.nil?
       @position += 1
       byte
     end
@@ -23,7 +23,7 @@ module Awsm::Binary
     def read_bytes(n : Int32) : Bytes
       bytes = Bytes.new(n)
       bytes_read = @io.read(bytes)
-      raise UnexpectedEnd.new("bytes") if bytes_read != n
+      raise Error::UnexpectedEnd.new("bytes") if bytes_read != n
       @position += n
       bytes
     end
@@ -89,75 +89,75 @@ module Awsm::Binary
       bytes = read_bytes(length.to_i32)
       String.new(bytes)
     rescue ex : ArgumentError
-      raise ParseError.new("Invalid UTF-8 in name: #{ex.message}")
+      raise Error::ParseError.new("Invalid UTF-8 in name: #{ex.message}")
     end
 
     # Read a value type
-    def read_value_type : ValueType
+    def read_value_type : Types::ValueType
       byte = read_byte
-      ValueType.from_byte(byte)
+      Types::ValueType.from_byte(byte)
     end
 
     # Read a result type (vector of value types)
-    def read_result_type : ResultType
+    def read_result_type : Types::ResultType
       count = read_u32
-      types = Array(ValueType).new(count.to_i32)
+      types = Array(Types::ValueType).new(count.to_i32)
       count.times do
         types << read_value_type
       end
-      ResultType.new(types)
+      Types::ResultType.new(types)
     end
 
     # Read a function type
-    def read_func_type : FuncType
+    def read_func_type : Types::FuncType
       tag = read_byte
-      raise ParseError.new("Invalid function type tag: 0x#{tag.to_s(16)}") unless tag == 0x60
+      raise Error::ParseError.new("Invalid function type tag: 0x#{tag.to_s(16)}") unless tag == 0x60
 
       params = read_result_type
       results = read_result_type
-      FuncType.new(params, results)
+      Types::FuncType.new(params, results)
     end
 
     # Read limits
-    def read_limits : Limits
+    def read_limits : Types::Limits
       flags = read_byte
       case flags
       when 0x00
         min = read_u32
-        Limits.new(min)
+        Types::Limits.new(min)
       when 0x01
         min = read_u32
         max = read_u32
-        Limits.new(min, max)
+        Types::Limits.new(min, max)
       else
-        raise ParseError.new("Invalid limits flags: 0x#{flags.to_s(16)}")
+        raise Error::ParseError.new("Invalid limits flags: 0x#{flags.to_s(16)}")
       end
     end
 
     # Read memory type
-    def read_mem_type : MemType
+    def read_mem_type : Types::MemType
       limits = read_limits
-      MemType.new(limits)
+      Types::MemType.new(limits)
     end
 
     # Read table type
-    def read_table_type : TableType
+    def read_table_type : Types::TableType
       elem_type = read_value_type
       limits = read_limits
-      TableType.new(limits, elem_type)
+      Types::TableType.new(limits, elem_type)
     end
 
     # Read global type
-    def read_global_type : GlobalType
+    def read_global_type : Types::GlobalType
       value_type = read_value_type
       mutability = read_byte
       case mutability
       when 0x00
-        GlobalType.new(value_type, false)
+        Types::GlobalType.new(value_type, false)
       when 0x01
-        GlobalType.new(value_type, true)
+        Types::GlobalType.new(value_type, true)
       else
-        raise ParseError.new("Invalid mutability: 0x#{mutability.to_s(16)}")
+        raise Error::ParseError.new("Invalid mutability: 0x#{mutability.to_s(16)}")
       end
     end
 

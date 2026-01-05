@@ -11,12 +11,12 @@ module Awsm::Runtime
     end
 
     def push(value : Value) : Nil
-      raise StackOverflow.new if @stack.size >= @max_size
+      raise Error::StackOverflow.new if @stack.size >= @max_size
       @stack << value
     end
 
     def pop : Value
-      raise StackUnderflow.new if @stack.empty?
+      raise Error::StackUnderflow.new if @stack.empty?
       @stack.pop
     end
 
@@ -45,7 +45,7 @@ module Awsm::Runtime
     end
 
     def peek : Value
-      raise StackUnderflow.new if @stack.empty?
+      raise Error::StackUnderflow.new if @stack.empty?
       @stack.last
     end
 
@@ -63,13 +63,13 @@ module Awsm::Runtime
 
     # Get value at depth (0 = top of stack)
     def at(depth : Int32) : Value
-      raise StackUnderflow.new if depth >= @stack.size || depth < 0
+      raise Error::StackUnderflow.new if depth >= @stack.size || depth < 0
       @stack[@stack.size - 1 - depth]
     end
 
     # Drop n values from stack
     def drop(n : Int32) : Nil
-      raise StackUnderflow.new if n > @stack.size
+      raise Error::StackUnderflow.new if n > @stack.size
       n.times { @stack.pop }
     end
   end
@@ -117,24 +117,24 @@ module Awsm::Runtime
     end
 
     def push(frame : ControlFrame) : Nil
-      raise StackOverflow.new if @stack.size >= @max_size
+      raise Error::StackOverflow.new if @stack.size >= @max_size
       @stack << frame
     end
 
     def pop : ControlFrame
-      raise ControlStackUnderflow.new if @stack.empty?
+      raise Error::ControlStackUnderflow.new if @stack.empty?
       @stack.pop
     end
 
     def peek : ControlFrame
-      raise ControlStackUnderflow.new if @stack.empty?
+      raise Error::ControlStackUnderflow.new if @stack.empty?
       @stack.last
     end
 
     # Get frame at label depth (0 = current frame)
     def label(depth : UInt32) : ControlFrame
       idx = @stack.size - 1 - depth.to_i
-      raise InvalidLabelDepth.new(depth) if idx < 0
+      raise Error::InvalidLabelDepth.new(depth) if idx < 0
       @stack[idx]
     end
 

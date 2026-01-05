@@ -76,11 +76,11 @@ module Awsm::Binary
     private def parse_module(reader : Reader) : AST::Module
       # Read and validate magic number
       magic = reader.read_u32_le
-      raise InvalidMagic.new unless magic == MAGIC_NUMBER
+      raise Error::InvalidMagic.new unless magic == MAGIC_NUMBER
 
       # Read and validate version
       version = reader.read_u32_le
-      raise InvalidVersion.new(version) unless version == VERSION
+      raise Error::InvalidVersion.new(version) unless version == VERSION
 
       # Parse sections
       mod = AST::Module.new
@@ -92,7 +92,7 @@ module Awsm::Binary
         section_id = begin
           SectionParser::SectionID.new(section_id_byte)
         rescue
-          raise UnknownSection.new(section_id_byte)
+          raise Error::UnknownSection.new(section_id_byte)
         end
 
         case section_id

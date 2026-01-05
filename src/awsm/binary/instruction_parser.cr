@@ -159,7 +159,7 @@ module Awsm::Binary
       when 0xFC
         parse_fc_instruction(reader)
       else
-        raise UnknownOpcode.new(opcode_byte)
+        raise Error::UnknownOpcode.new(opcode_byte)
       end
     end
 
@@ -214,7 +214,7 @@ module Awsm::Binary
       when 0x40 # empty
         AST::BlockType.empty
       when 0x7F, 0x7E, 0x7D, 0x7C, 0x70, 0x6F # value type
-        AST::BlockType.value(ValueType.from_byte(byte))
+        AST::BlockType.value(Types::ValueType.from_byte(byte))
       else # type index (signed LEB128)
         # We need to re-interpret the byte as a signed LEB128
         # For simplicity, if it's < 0x40, treat as type index

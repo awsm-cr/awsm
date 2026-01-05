@@ -25,14 +25,14 @@ module Awsm::Validation
       # Validate element segments
       mod.elements.each do |elem|
         if offset = elem.offset
-          validate_constant_expression(mod, offset, ValueType::I32)
+          validate_constant_expression(mod, offset, Types::ValueType::I32)
         end
       end
 
       # Validate data segments
       mod.data.each do |data|
         if offset = data.offset
-          validate_constant_expression(mod, offset, ValueType::I32)
+          validate_constant_expression(mod, offset, Types::ValueType::I32)
         end
       end
     end
@@ -71,7 +71,7 @@ module Awsm::Validation
     end
 
     # Validate a constant expression (for globals/offsets)
-    def validate_constant_expression(mod : AST::Module, expr : AST::Expression, expected_type : ValueType) : Nil
+    def validate_constant_expression(mod : AST::Module, expr : AST::Expression, expected_type : Types::ValueType) : Nil
       # Constant expressions have limited instruction set
       expr.each do |instr|
         case instr
@@ -81,17 +81,17 @@ module Awsm::Validation
         when AST::VarInstruction
           # global.get is allowed (for imported immutable globals)
           unless instr.opcode.global_get?
-            raise ValidationError.new("Invalid instruction in constant expression")
+            raise Error::ValidationError.new("Invalid instruction in constant expression")
           end
         when AST::RefNullInstruction, AST::RefFuncInstruction
           # OK for reference types
         else
-          raise ValidationError.new("Invalid instruction in constant expression")
+          raise Error::ValidationError.new("Invalid instruction in constant expression")
         end
       end
 
       # Create a temporary context to check the type
-      temp_ctx = Context.new(mod, [] of ValueType, ResultType.new([expected_type]))
+      temp_ctx = Context.new(mod, [] of Types::ValueType, Types::ResultType.new([expected_type]))
       temp_ctx.push_control(ControlFrame::Kind::Function, AST::BlockType.value(expected_type))
       validate_expression(temp_ctx, expr)
       temp_ctx.pop_control
@@ -119,13 +119,13 @@ module Awsm::Validation
       when AST::MemoryInstruction
         validate_memory_instruction(ctx, instr)
       when AST::I32ConstInstruction
-        ctx.push_type(ValueType::I32)
+        ctx.push_type(Types::ValueType::I32)
       when AST::I64ConstInstruction
-        ctx.push_type(ValueType::I64)
+        ctx.push_type(Types::ValueType::I64)
       when AST::F32ConstInstruction
-        ctx.push_type(ValueType::F32)
+        ctx.push_type(Types::ValueType::F32)
       when AST::F64ConstInstruction
-        ctx.push_type(ValueType::F64)
+        ctx.push_type(Types::ValueType::F64)
       when AST::SelectTypedInstruction
         validate_select_typed(ctx, instr)
       when AST::RefNullInstruction
@@ -133,7 +133,7 @@ module Awsm::Validation
       when AST::RefFuncInstruction
         # Validate function index exists
         ctx.function_type(instr.func_idx)
-        ctx.push_type(ValueType::FuncRef)
+        ctx.push_type(Types::ValueType::FuncRef)
       when AST::FcInstruction
         validate_fc_instruction(ctx, instr)
       when AST::MemoryInitInstruction
@@ -174,144 +174,144 @@ module Awsm::Validation
       when .drop?
         ctx.pop_type
       when .select?
-        ctx.pop_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::I32)
         t2 = ctx.pop_type
         t1 = ctx.pop_type
         unless t1 == t2
-          raise TypeMismatch.new(t1.to_s, t2.to_s)
+          raise Error::TypeMismatch.new(t1.to_s, t2.to_s)
         end
         ctx.push_type(t1)
 
         # i32 comparisons
       when .i32_eqz?
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::I32)
       when .i32_eq?, .i32_ne?, .i32_lt_s?, .i32_lt_u?, .i32_gt_s?, .i32_gt_u?, .i32_le_s?, .i32_le_u?, .i32_ge_s?, .i32_ge_u?
-        ctx.pop_type(ValueType::I32)
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::I32)
 
         # i64 comparisons
       when .i64_eqz?
-        ctx.pop_type(ValueType::I64)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::I64)
+        ctx.push_type(Types::ValueType::I32)
       when .i64_eq?, .i64_ne?, .i64_lt_s?, .i64_lt_u?, .i64_gt_s?, .i64_gt_u?, .i64_le_s?, .i64_le_u?, .i64_ge_s?, .i64_ge_u?
-        ctx.pop_type(ValueType::I64)
-        ctx.pop_type(ValueType::I64)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::I64)
+        ctx.pop_type(Types::ValueType::I64)
+        ctx.push_type(Types::ValueType::I32)
 
         # f32/f64 comparisons
       when .f32_eq?, .f32_ne?, .f32_lt?, .f32_gt?, .f32_le?, .f32_ge?
-        ctx.pop_type(ValueType::F32)
-        ctx.pop_type(ValueType::F32)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::F32)
+        ctx.pop_type(Types::ValueType::F32)
+        ctx.push_type(Types::ValueType::I32)
       when .f64_eq?, .f64_ne?, .f64_lt?, .f64_gt?, .f64_le?, .f64_ge?
-        ctx.pop_type(ValueType::F64)
-        ctx.pop_type(ValueType::F64)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::F64)
+        ctx.pop_type(Types::ValueType::F64)
+        ctx.push_type(Types::ValueType::I32)
 
         # i32 arithmetic
       when .i32_clz?, .i32_ctz?, .i32_popcnt?
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::I32)
       when .i32_add?, .i32_sub?, .i32_mul?, .i32_div_s?, .i32_div_u?, .i32_rem_s?, .i32_rem_u?,
            .i32_and?, .i32_or?, .i32_xor?, .i32_shl?, .i32_shr_s?, .i32_shr_u?, .i32_rotl?, .i32_rotr?
-        ctx.pop_type(ValueType::I32)
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::I32)
 
         # i64 arithmetic (similar pattern)
       when .i64_clz?, .i64_ctz?, .i64_popcnt?
-        ctx.pop_type(ValueType::I64)
-        ctx.push_type(ValueType::I64)
+        ctx.pop_type(Types::ValueType::I64)
+        ctx.push_type(Types::ValueType::I64)
       when .i64_add?, .i64_sub?, .i64_mul?, .i64_div_s?, .i64_div_u?, .i64_rem_s?, .i64_rem_u?,
            .i64_and?, .i64_or?, .i64_xor?, .i64_shl?, .i64_shr_s?, .i64_shr_u?, .i64_rotl?, .i64_rotr?
-        ctx.pop_type(ValueType::I64)
-        ctx.pop_type(ValueType::I64)
-        ctx.push_type(ValueType::I64)
+        ctx.pop_type(Types::ValueType::I64)
+        ctx.pop_type(Types::ValueType::I64)
+        ctx.push_type(Types::ValueType::I64)
 
         # f32/f64 arithmetic
       when .f32_abs?, .f32_neg?, .f32_ceil?, .f32_floor?, .f32_trunc?, .f32_nearest?, .f32_sqrt?
-        ctx.pop_type(ValueType::F32)
-        ctx.push_type(ValueType::F32)
+        ctx.pop_type(Types::ValueType::F32)
+        ctx.push_type(Types::ValueType::F32)
       when .f32_add?, .f32_sub?, .f32_mul?, .f32_div?, .f32_min?, .f32_max?, .f32_copysign?
-        ctx.pop_type(ValueType::F32)
-        ctx.pop_type(ValueType::F32)
-        ctx.push_type(ValueType::F32)
+        ctx.pop_type(Types::ValueType::F32)
+        ctx.pop_type(Types::ValueType::F32)
+        ctx.push_type(Types::ValueType::F32)
       when .f64_abs?, .f64_neg?, .f64_ceil?, .f64_floor?, .f64_trunc?, .f64_nearest?, .f64_sqrt?
-        ctx.pop_type(ValueType::F64)
-        ctx.push_type(ValueType::F64)
+        ctx.pop_type(Types::ValueType::F64)
+        ctx.push_type(Types::ValueType::F64)
       when .f64_add?, .f64_sub?, .f64_mul?, .f64_div?, .f64_min?, .f64_max?, .f64_copysign?
-        ctx.pop_type(ValueType::F64)
-        ctx.pop_type(ValueType::F64)
-        ctx.push_type(ValueType::F64)
+        ctx.pop_type(Types::ValueType::F64)
+        ctx.pop_type(Types::ValueType::F64)
+        ctx.push_type(Types::ValueType::F64)
 
         # Conversions
       when .i32_wrap_i64?
-        ctx.pop_type(ValueType::I64)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::I64)
+        ctx.push_type(Types::ValueType::I32)
       when .i32_trunc_f32_s?, .i32_trunc_f32_u?
-        ctx.pop_type(ValueType::F32)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::F32)
+        ctx.push_type(Types::ValueType::I32)
       when .i32_trunc_f64_s?, .i32_trunc_f64_u?
-        ctx.pop_type(ValueType::F64)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::F64)
+        ctx.push_type(Types::ValueType::I32)
       when .i64_extend_i32_s?, .i64_extend_i32_u?
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::I64)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::I64)
       when .i64_trunc_f32_s?, .i64_trunc_f32_u?
-        ctx.pop_type(ValueType::F32)
-        ctx.push_type(ValueType::I64)
+        ctx.pop_type(Types::ValueType::F32)
+        ctx.push_type(Types::ValueType::I64)
       when .i64_trunc_f64_s?, .i64_trunc_f64_u?
-        ctx.pop_type(ValueType::F64)
-        ctx.push_type(ValueType::I64)
+        ctx.pop_type(Types::ValueType::F64)
+        ctx.push_type(Types::ValueType::I64)
       when .f32_convert_i32_s?, .f32_convert_i32_u?
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::F32)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::F32)
       when .f32_convert_i64_s?, .f32_convert_i64_u?
-        ctx.pop_type(ValueType::I64)
-        ctx.push_type(ValueType::F32)
+        ctx.pop_type(Types::ValueType::I64)
+        ctx.push_type(Types::ValueType::F32)
       when .f32_demote_f64?
-        ctx.pop_type(ValueType::F64)
-        ctx.push_type(ValueType::F32)
+        ctx.pop_type(Types::ValueType::F64)
+        ctx.push_type(Types::ValueType::F32)
       when .f64_convert_i32_s?, .f64_convert_i32_u?
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::F64)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::F64)
       when .f64_convert_i64_s?, .f64_convert_i64_u?
-        ctx.pop_type(ValueType::I64)
-        ctx.push_type(ValueType::F64)
+        ctx.pop_type(Types::ValueType::I64)
+        ctx.push_type(Types::ValueType::F64)
       when .f64_promote_f32?
-        ctx.pop_type(ValueType::F32)
-        ctx.push_type(ValueType::F64)
+        ctx.pop_type(Types::ValueType::F32)
+        ctx.push_type(Types::ValueType::F64)
       when .i32_reinterpret_f32?
-        ctx.pop_type(ValueType::F32)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::F32)
+        ctx.push_type(Types::ValueType::I32)
       when .i64_reinterpret_f64?
-        ctx.pop_type(ValueType::F64)
-        ctx.push_type(ValueType::I64)
+        ctx.pop_type(Types::ValueType::F64)
+        ctx.push_type(Types::ValueType::I64)
       when .f32_reinterpret_i32?
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::F32)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::F32)
       when .f64_reinterpret_i64?
-        ctx.pop_type(ValueType::I64)
-        ctx.push_type(ValueType::F64)
+        ctx.pop_type(Types::ValueType::I64)
+        ctx.push_type(Types::ValueType::F64)
 
         # Sign extension
       when .i32_extend8_s?, .i32_extend16_s?
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::I32)
       when .i64_extend8_s?, .i64_extend16_s?, .i64_extend32_s?
-        ctx.pop_type(ValueType::I64)
-        ctx.push_type(ValueType::I64)
+        ctx.pop_type(Types::ValueType::I64)
+        ctx.push_type(Types::ValueType::I64)
 
         # Reference types
       when .ref_is_null?
         # Pop any reference type, push i32
         t = ctx.pop_type
         unless t.func_ref? || t.extern_ref?
-          raise TypeMismatch.new("reftype", t.to_s)
+          raise Error::TypeMismatch.new("reftype", t.to_s)
         end
-        ctx.push_type(ValueType::I32)
+        ctx.push_type(Types::ValueType::I32)
       else
         raise "Unhandled simple instruction: #{instr.opcode}"
       end
@@ -325,7 +325,7 @@ module Awsm::Validation
     end
 
     private def validate_if_instruction(ctx : Context, instr : AST::IfInstruction) : Nil
-      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
       ctx.push_control(ControlFrame::Kind::If, instr.block_type)
       validate_expression(ctx, instr.then_body)
 
@@ -355,7 +355,7 @@ module Awsm::Validation
     end
 
     private def validate_br_table_instruction(ctx : Context, instr : AST::BrTableInstruction) : Nil
-      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
 
       # Get default target type
       default_frame = ctx.control_stack.label(instr.default_label)
@@ -366,7 +366,7 @@ module Awsm::Validation
         frame = ctx.control_stack.label(label)
         target_types = frame.kind.loop? ? frame.start_types : frame.end_types
         unless target_types == default_types
-          raise ValidationError.new("br_table targets have inconsistent types")
+          raise Error::ValidationError.new("br_table targets have inconsistent types")
         end
       end
 
@@ -381,7 +381,7 @@ module Awsm::Validation
     end
 
     private def validate_call_indirect_instruction(ctx : Context, instr : AST::CallIndirectInstruction) : Nil
-      ctx.pop_type(ValueType::I32) # table index
+      ctx.pop_type(Types::ValueType::I32) # table index
       func_type = ctx.func_type(instr.type_idx)
       ctx.pop_types(func_type.params)
       ctx.push_types(func_type.results)
@@ -401,46 +401,46 @@ module Awsm::Validation
         ctx.push_type(t)
       when .global_set?
         global_type = ctx.global_type(instr.index)
-        raise ValidationError.new("Cannot set immutable global") unless global_type.mutable
+        raise Error::ValidationError.new("Cannot set immutable global") unless global_type.mutable
         ctx.pop_type(global_type.value_type)
       end
     end
 
     private def validate_memory_instruction(ctx : Context, instr : AST::MemoryInstruction) : Nil
       # Check that memory exists
-      raise ValidationError.new("No memory defined") if ctx.module.memories.empty? && ctx.module.import_memory_count == 0
+      raise Error::ValidationError.new("No memory defined") if ctx.module.memories.empty? && ctx.module.import_memory_count == 0
 
       case instr.opcode
       when .i32_load?, .i32_load8_s?, .i32_load8_u?, .i32_load16_s?, .i32_load16_u?
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::I32)
       when .i64_load?, .i64_load8_s?, .i64_load8_u?, .i64_load16_s?, .i64_load16_u?, .i64_load32_s?, .i64_load32_u?
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::I64)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::I64)
       when .f32_load?
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::F32)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::F32)
       when .f64_load?
-        ctx.pop_type(ValueType::I32)
-        ctx.push_type(ValueType::F64)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.push_type(Types::ValueType::F64)
       when .i32_store?, .i32_store8?, .i32_store16?
-        ctx.pop_type(ValueType::I32)
-        ctx.pop_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::I32)
+        ctx.pop_type(Types::ValueType::I32)
       when .i64_store?, .i64_store8?, .i64_store16?, .i64_store32?
-        ctx.pop_type(ValueType::I64)
-        ctx.pop_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::I64)
+        ctx.pop_type(Types::ValueType::I32)
       when .f32_store?
-        ctx.pop_type(ValueType::F32)
-        ctx.pop_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::F32)
+        ctx.pop_type(Types::ValueType::I32)
       when .f64_store?
-        ctx.pop_type(ValueType::F64)
-        ctx.pop_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::F64)
+        ctx.pop_type(Types::ValueType::I32)
       end
     end
 
     private def validate_select_typed(ctx : Context, instr : AST::SelectTypedInstruction) : Nil
-      ctx.pop_type(ValueType::I32)
-      raise ValidationError.new("select must have exactly one type") unless instr.types.size == 1
+      ctx.pop_type(Types::ValueType::I32)
+      raise Error::ValidationError.new("select must have exactly one type") unless instr.types.size == 1
       t = instr.types[0]
       ctx.pop_type(t)
       ctx.pop_type(t)
@@ -453,111 +453,111 @@ module Awsm::Validation
       # Saturating truncate operations
       case instr.fc_opcode
       when .i32_trunc_sat_f32_s?, .i32_trunc_sat_f32_u?
-        ctx.pop_type(ValueType::F32)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::F32)
+        ctx.push_type(Types::ValueType::I32)
       when .i32_trunc_sat_f64_s?, .i32_trunc_sat_f64_u?
-        ctx.pop_type(ValueType::F64)
-        ctx.push_type(ValueType::I32)
+        ctx.pop_type(Types::ValueType::F64)
+        ctx.push_type(Types::ValueType::I32)
       when .i64_trunc_sat_f32_s?, .i64_trunc_sat_f32_u?
-        ctx.pop_type(ValueType::F32)
-        ctx.push_type(ValueType::I64)
+        ctx.pop_type(Types::ValueType::F32)
+        ctx.push_type(Types::ValueType::I64)
       when .i64_trunc_sat_f64_s?, .i64_trunc_sat_f64_u?
-        ctx.pop_type(ValueType::F64)
-        ctx.push_type(ValueType::I64)
+        ctx.pop_type(Types::ValueType::F64)
+        ctx.push_type(Types::ValueType::I64)
       else
-        raise ValidationError.new("Unknown FC opcode: #{instr.fc_opcode}")
+        raise Error::ValidationError.new("Unknown FC opcode: #{instr.fc_opcode}")
       end
     end
 
     private def validate_memory_init(ctx : Context, instr : AST::MemoryInitInstruction) : Nil
       # Validate data segment exists
-      raise ValidationError.new("Data segment index out of bounds: #{instr.data_idx}") if instr.data_idx >= ctx.module.data.size
+      raise Error::ValidationError.new("Data segment index out of bounds: #{instr.data_idx}") if instr.data_idx >= ctx.module.data.size
       # Validate memory exists
-      raise ValidationError.new("Memory index out of bounds: #{instr.mem_idx}") if instr.mem_idx >= ctx.module.memories.size
+      raise Error::ValidationError.new("Memory index out of bounds: #{instr.mem_idx}") if instr.mem_idx >= ctx.module.memories.size
       # Pop: i32 (size), i32 (offset in data), i32 (dest in memory)
-      ctx.pop_type(ValueType::I32)
-      ctx.pop_type(ValueType::I32)
-      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
     end
 
     private def validate_data_drop(ctx : Context, instr : AST::DataDropInstruction) : Nil
       # Validate data segment exists
-      raise ValidationError.new("Data segment index out of bounds: #{instr.data_idx}") if instr.data_idx >= ctx.module.data.size
+      raise Error::ValidationError.new("Data segment index out of bounds: #{instr.data_idx}") if instr.data_idx >= ctx.module.data.size
     end
 
     private def validate_memory_copy(ctx : Context, instr : AST::MemoryCopyInstruction) : Nil
       # Validate memories exist
-      raise ValidationError.new("Dest memory index out of bounds: #{instr.dest_mem}") if instr.dest_mem >= ctx.module.memories.size
-      raise ValidationError.new("Src memory index out of bounds: #{instr.src_mem}") if instr.src_mem >= ctx.module.memories.size
+      raise Error::ValidationError.new("Dest memory index out of bounds: #{instr.dest_mem}") if instr.dest_mem >= ctx.module.memories.size
+      raise Error::ValidationError.new("Src memory index out of bounds: #{instr.src_mem}") if instr.src_mem >= ctx.module.memories.size
       # Pop: i32 (size), i32 (src offset), i32 (dest offset)
-      ctx.pop_type(ValueType::I32)
-      ctx.pop_type(ValueType::I32)
-      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
     end
 
     private def validate_memory_fill(ctx : Context, instr : AST::MemoryFillInstruction) : Nil
       # Validate memory exists
-      raise ValidationError.new("Memory index out of bounds: #{instr.mem_idx}") if instr.mem_idx >= ctx.module.memories.size
+      raise Error::ValidationError.new("Memory index out of bounds: #{instr.mem_idx}") if instr.mem_idx >= ctx.module.memories.size
       # Pop: i32 (size), i32 (value), i32 (offset)
-      ctx.pop_type(ValueType::I32)
-      ctx.pop_type(ValueType::I32)
-      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
     end
 
     private def validate_table_init(ctx : Context, instr : AST::TableInitInstruction) : Nil
       # Validate element segment exists
-      raise ValidationError.new("Element segment index out of bounds: #{instr.elem_idx}") if instr.elem_idx >= ctx.module.elements.size
+      raise Error::ValidationError.new("Element segment index out of bounds: #{instr.elem_idx}") if instr.elem_idx >= ctx.module.elements.size
       # Validate table exists
-      raise ValidationError.new("Table index out of bounds: #{instr.table_idx}") if instr.table_idx >= ctx.module.tables.size
+      raise Error::ValidationError.new("Table index out of bounds: #{instr.table_idx}") if instr.table_idx >= ctx.module.tables.size
       # Pop: i32 (size), i32 (offset in elem), i32 (dest in table)
-      ctx.pop_type(ValueType::I32)
-      ctx.pop_type(ValueType::I32)
-      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
     end
 
     private def validate_elem_drop(ctx : Context, instr : AST::ElemDropInstruction) : Nil
       # Validate element segment exists
-      raise ValidationError.new("Element segment index out of bounds: #{instr.elem_idx}") if instr.elem_idx >= ctx.module.elements.size
+      raise Error::ValidationError.new("Element segment index out of bounds: #{instr.elem_idx}") if instr.elem_idx >= ctx.module.elements.size
     end
 
     private def validate_table_copy(ctx : Context, instr : AST::TableCopyInstruction) : Nil
       # Validate tables exist
-      raise ValidationError.new("Dest table index out of bounds: #{instr.dest_table}") if instr.dest_table >= ctx.module.tables.size
-      raise ValidationError.new("Src table index out of bounds: #{instr.src_table}") if instr.src_table >= ctx.module.tables.size
+      raise Error::ValidationError.new("Dest table index out of bounds: #{instr.dest_table}") if instr.dest_table >= ctx.module.tables.size
+      raise Error::ValidationError.new("Src table index out of bounds: #{instr.src_table}") if instr.src_table >= ctx.module.tables.size
       # Pop: i32 (size), i32 (src offset), i32 (dest offset)
-      ctx.pop_type(ValueType::I32)
-      ctx.pop_type(ValueType::I32)
-      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
     end
 
     private def validate_table_grow(ctx : Context, instr : AST::TableGrowInstruction) : Nil
       # Validate table exists
-      raise ValidationError.new("Table index out of bounds: #{instr.table_idx}") if instr.table_idx >= ctx.module.tables.size
+      raise Error::ValidationError.new("Table index out of bounds: #{instr.table_idx}") if instr.table_idx >= ctx.module.tables.size
       # Get table type
       table = ctx.module.tables[instr.table_idx]
       # Pop: i32 (delta), ref_type (init value)
-      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
       ctx.pop_type(table.elem_type)
       # Push: i32 (old size or -1)
-      ctx.push_type(ValueType::I32)
+      ctx.push_type(Types::ValueType::I32)
     end
 
     private def validate_table_size(ctx : Context, instr : AST::TableSizeInstruction) : Nil
       # Validate table exists
-      raise ValidationError.new("Table index out of bounds: #{instr.table_idx}") if instr.table_idx >= ctx.module.tables.size
+      raise Error::ValidationError.new("Table index out of bounds: #{instr.table_idx}") if instr.table_idx >= ctx.module.tables.size
       # Push: i32 (size)
-      ctx.push_type(ValueType::I32)
+      ctx.push_type(Types::ValueType::I32)
     end
 
     private def validate_table_fill(ctx : Context, instr : AST::TableFillInstruction) : Nil
       # Validate table exists
-      raise ValidationError.new("Table index out of bounds: #{instr.table_idx}") if instr.table_idx >= ctx.module.tables.size
+      raise Error::ValidationError.new("Table index out of bounds: #{instr.table_idx}") if instr.table_idx >= ctx.module.tables.size
       # Get table type
       table = ctx.module.tables[instr.table_idx]
       # Pop: i32 (size), ref_type (value), i32 (offset)
-      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
       ctx.pop_type(table.elem_type)
-      ctx.pop_type(ValueType::I32)
+      ctx.pop_type(Types::ValueType::I32)
     end
   end
 end

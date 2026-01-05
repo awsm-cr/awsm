@@ -16,7 +16,7 @@ describe Awsm::Runtime::OperandStack do
     it "raises on pop from empty stack" do
       stack = Awsm::Runtime::OperandStack.new
 
-      expect_raises(Awsm::StackUnderflow) do
+      expect_raises(Awsm::Error::StackUnderflow) do
         stack.pop
       end
     end
@@ -26,7 +26,7 @@ describe Awsm::Runtime::OperandStack do
       stack.push(Awsm::Runtime::Value.i32(1))
       stack.push(Awsm::Runtime::Value.i32(2))
 
-      expect_raises(Awsm::StackOverflow) do
+      expect_raises(Awsm::Error::StackOverflow) do
         stack.push(Awsm::Runtime::Value.i32(3))
       end
     end
@@ -50,7 +50,7 @@ describe Awsm::Runtime::OperandStack do
       stack = Awsm::Runtime::OperandStack.new
       stack.push(Awsm::Runtime::Value.i32(42))
 
-      expect_raises(Awsm::TypeMismatch) do
+      expect_raises(Awsm::Error::TypeMismatch) do
         stack.pop_i64
       end
     end
@@ -69,7 +69,7 @@ describe Awsm::Runtime::OperandStack do
     it "raises on empty stack" do
       stack = Awsm::Runtime::OperandStack.new
 
-      expect_raises(Awsm::StackUnderflow) do
+      expect_raises(Awsm::Error::StackUnderflow) do
         stack.peek
       end
     end
@@ -91,11 +91,11 @@ describe Awsm::Runtime::OperandStack do
       stack = Awsm::Runtime::OperandStack.new
       stack.push(Awsm::Runtime::Value.i32(1))
 
-      expect_raises(Awsm::StackUnderflow) do
+      expect_raises(Awsm::Error::StackUnderflow) do
         stack.at(1)
       end
 
-      expect_raises(Awsm::StackUnderflow) do
+      expect_raises(Awsm::Error::StackUnderflow) do
         stack.at(-1)
       end
     end
@@ -117,7 +117,7 @@ describe Awsm::Runtime::OperandStack do
       stack = Awsm::Runtime::OperandStack.new
       stack.push(Awsm::Runtime::Value.i32(1))
 
-      expect_raises(Awsm::StackUnderflow) do
+      expect_raises(Awsm::Error::StackUnderflow) do
         stack.drop(2)
       end
     end
@@ -165,7 +165,7 @@ describe Awsm::Runtime::ControlStack do
     it "raises on pop from empty stack" do
       stack = Awsm::Runtime::ControlStack.new
 
-      expect_raises(Awsm::ControlStackUnderflow) do
+      expect_raises(Awsm::Error::ControlStackUnderflow) do
         stack.pop
       end
     end
@@ -182,7 +182,7 @@ describe Awsm::Runtime::ControlStack do
       stack.push(frame)
       stack.push(frame)
 
-      expect_raises(Awsm::StackOverflow) do
+      expect_raises(Awsm::Error::StackOverflow) do
         stack.push(frame)
       end
     end
@@ -210,7 +210,7 @@ describe Awsm::Runtime::ControlStack do
     it "raises on empty stack" do
       stack = Awsm::Runtime::ControlStack.new
 
-      expect_raises(Awsm::ControlStackUnderflow) do
+      expect_raises(Awsm::Error::ControlStackUnderflow) do
         stack.peek
       end
     end
@@ -257,7 +257,7 @@ describe Awsm::Runtime::ControlStack do
       )
       stack.push(frame)
 
-      expect_raises(Awsm::InvalidLabelDepth) do
+      expect_raises(Awsm::Error::InvalidLabelDepth) do
         stack.label(1_u32)
       end
     end

@@ -12,7 +12,7 @@ describe Awsm::Binary::Reader do
     it "raises on unexpected end" do
       io = IO::Memory.new(Bytes.empty)
       reader = Awsm::Binary::Reader.new(io)
-      expect_raises(Awsm::UnexpectedEnd) do
+      expect_raises(Awsm::Error::UnexpectedEnd) do
         reader.read_byte
       end
     end
@@ -76,10 +76,10 @@ describe Awsm::Binary::Reader do
     it "reads value types" do
       io = IO::Memory.new(Bytes[0x7F, 0x7E, 0x7D, 0x7C])
       reader = Awsm::Binary::Reader.new(io)
-      reader.read_value_type.should eq(Awsm::ValueType::I32)
-      reader.read_value_type.should eq(Awsm::ValueType::I64)
-      reader.read_value_type.should eq(Awsm::ValueType::F32)
-      reader.read_value_type.should eq(Awsm::ValueType::F64)
+      reader.read_value_type.should eq(Awsm::Types::ValueType::I32)
+      reader.read_value_type.should eq(Awsm::Types::ValueType::I64)
+      reader.read_value_type.should eq(Awsm::Types::ValueType::F32)
+      reader.read_value_type.should eq(Awsm::Types::ValueType::F64)
     end
   end
 
@@ -93,8 +93,8 @@ describe Awsm::Binary::Reader do
       reader = Awsm::Binary::Reader.new(io)
       result_type = reader.read_result_type
       result_type.size.should eq(2)
-      result_type[0].should eq(Awsm::ValueType::I32)
-      result_type[1].should eq(Awsm::ValueType::I64)
+      result_type[0].should eq(Awsm::Types::ValueType::I32)
+      result_type[1].should eq(Awsm::Types::ValueType::I64)
     end
   end
 
@@ -151,9 +151,9 @@ describe Awsm::Binary::Reader do
       reader = Awsm::Binary::Reader.new(io)
       vec = reader.read_vector { reader.read_value_type }
       vec.size.should eq(3)
-      vec[0].should eq(Awsm::ValueType::I32)
-      vec[1].should eq(Awsm::ValueType::I64)
-      vec[2].should eq(Awsm::ValueType::F32)
+      vec[0].should eq(Awsm::Types::ValueType::I32)
+      vec[1].should eq(Awsm::Types::ValueType::I64)
+      vec[2].should eq(Awsm::Types::ValueType::F32)
     end
   end
 end

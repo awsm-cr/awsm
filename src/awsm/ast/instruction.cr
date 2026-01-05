@@ -803,7 +803,7 @@ module Awsm::AST
   # bt = BlockType.empty
   #
   # # Block returning i32
-  # bt = BlockType.value(ValueType::I32)
+  # bt = BlockType.value(Types::ValueType::I32)
   #
   # # Block with multi-value signature from type section
   # bt = BlockType.type_idx(0)
@@ -812,7 +812,7 @@ module Awsm::AST
     # Kind of block type
     getter kind : BlockTypeKind
     # Value type (for single-value results)
-    getter value_type : ValueType?
+    getter value_type : Types::ValueType?
     # Type index (for multi-value results)
     getter type_index : UInt32?
 
@@ -822,7 +822,7 @@ module Awsm::AST
     end
 
     # Creates a block type with a single value type result.
-    def self.value(vt : ValueType) : BlockType
+    def self.value(vt : Types::ValueType) : BlockType
       new(BlockTypeKind::ValueType, vt, nil)
     end
 
@@ -894,7 +894,7 @@ module Awsm::AST
   # # Block returning i32
   # block = BlockInstruction.new(
   #   Opcode::Block,
-  #   BlockType.value(ValueType::I32),
+  #   BlockType.value(Types::ValueType::I32),
   #   [I32ConstInstruction.new(42)]
   # )
   # ```
@@ -919,7 +919,7 @@ module Awsm::AST
   # ```
   # # If-else returning i32
   # if_inst = IfInstruction.new(
-  #   BlockType.value(ValueType::I32),
+  #   BlockType.value(Types::ValueType::I32),
   #   [I32ConstInstruction.new(1)], # then branch
   #   [I32ConstInstruction.new(0)]  # else branch
   # )
@@ -1026,7 +1026,7 @@ module Awsm::AST
   # Selects one of two values based on a condition, with explicit type annotation.
   class SelectTypedInstruction < Instruction
     # Types of the selected values
-    getter types : Array(ValueType)
+    getter types : Array(Types::ValueType)
 
     # Creates a typed select instruction.
     def initialize(@types)
@@ -1162,11 +1162,11 @@ module Awsm::AST
   #
   # ```
   # # null funcref
-  # ref_null = RefNullInstruction.new(ValueType::FuncRef)
+  # ref_null = RefNullInstruction.new(Types::ValueType::FuncRef)
   # ```
   class RefNullInstruction < Instruction
     # Reference type (FuncRef or ExternRef)
-    getter ref_type : ValueType
+    getter ref_type : Types::ValueType
 
     # Creates a ref.null instruction.
     def initialize(@ref_type)

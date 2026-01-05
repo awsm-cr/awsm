@@ -23,9 +23,9 @@ describe "Awsm::Text::Parser" do
       mod.types.size.should eq(1)
       func_type = mod.types[0]
       func_type.params.types.size.should eq(1)
-      func_type.params.types[0].should eq(Awsm::ValueType::I32)
+      func_type.params.types[0].should eq(Awsm::Types::ValueType::I32)
       func_type.results.types.size.should eq(1)
-      func_type.results.types[0].should eq(Awsm::ValueType::I32)
+      func_type.results.types[0].should eq(Awsm::Types::ValueType::I32)
     end
   end
 
@@ -72,7 +72,7 @@ describe "Awsm::Text::Parser" do
 
       # Check locals
       func.locals.size.should eq(1)
-      func.locals[0].should eq(Awsm::ValueType::I32)
+      func.locals[0].should eq(Awsm::Types::ValueType::I32)
 
       # Check body
       func.body.size.should eq(3)

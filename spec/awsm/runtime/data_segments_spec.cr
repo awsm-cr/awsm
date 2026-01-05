@@ -6,7 +6,7 @@ describe "Data Segment Initialization" do
     mod = Awsm::AST::Module.new
 
     # Add a memory type (1 page = 64KB)
-    mod.memories << Awsm::MemType.new(Awsm::Limits.new(1_u32))
+    mod.memories << Awsm::Types::MemType.new(Awsm::Types::Limits.new(1_u32))
 
     # Add a data segment that writes "Hello" at offset 0
     hello_bytes = "Hello".to_slice
@@ -30,7 +30,7 @@ describe "Data Segment Initialization" do
 
   it "initializes data segments at different offsets" do
     mod = Awsm::AST::Module.new
-    mod.memories << Awsm::MemType.new(Awsm::Limits.new(1_u32))
+    mod.memories << Awsm::Types::MemType.new(Awsm::Types::Limits.new(1_u32))
 
     # Add "Hello" at offset 0
     mod.data << Awsm::AST::Data.active(
@@ -65,7 +65,7 @@ describe "Data Segment Initialization" do
 
   it "skips passive data segments" do
     mod = Awsm::AST::Module.new
-    mod.memories << Awsm::MemType.new(Awsm::Limits.new(1_u32))
+    mod.memories << Awsm::Types::MemType.new(Awsm::Types::Limits.new(1_u32))
 
     # Add a passive data segment (should not be auto-initialized)
     mod.data << Awsm::AST::Data.passive("Passive".to_slice)
@@ -85,7 +85,7 @@ describe "Data Segment Initialization" do
 
   it "handles binary data correctly" do
     mod = Awsm::AST::Module.new
-    mod.memories << Awsm::MemType.new(Awsm::Limits.new(1_u32))
+    mod.memories << Awsm::Types::MemType.new(Awsm::Types::Limits.new(1_u32))
 
     # Add binary data (not just text)
     binary_data = Bytes[0x01, 0x02, 0x03, 0x04, 0xFF, 0xFE, 0xFD, 0xFC]

@@ -59,7 +59,7 @@ describe Awsm::Validation::Validator do
       ]
 
       mod = Awsm::Binary::Parser.parse(bytes)
-      expect_raises(Awsm::TypeMismatch) do
+      expect_raises(Awsm::Error::TypeMismatch) do
         Awsm::Validation::Validator.validate(mod)
       end
     end
@@ -115,7 +115,7 @@ describe Awsm::Validation::Validator do
       ]
 
       mod = Awsm::Binary::Parser.parse(bytes)
-      expect_raises(Awsm::InvalidLocalIndex) do
+      expect_raises(Awsm::Error::InvalidLocalIndex) do
         Awsm::Validation::Validator.validate(mod)
       end
     end
@@ -233,7 +233,7 @@ describe Awsm::Validation::Validator do
       ]
 
       mod = Awsm::Binary::Parser.parse(bytes)
-      expect_raises(Awsm::ValidationError) do
+      expect_raises(Awsm::Error::ValidationError) do
         Awsm::Validation::Validator.validate(mod)
       end
     end

@@ -10,9 +10,9 @@ require "../../src/awsm"
 core_module = Awsm::AST::Module.new
 
 # Import fd_write from WASI Preview 1
-fd_write_type = Awsm::FuncType.new(
-  Awsm::ResultType.new([Awsm::ValueType::I32, Awsm::ValueType::I32, Awsm::ValueType::I32, Awsm::ValueType::I32]),
-  Awsm::ResultType.new([Awsm::ValueType::I32])
+fd_write_type = Awsm::Types::FuncType.new(
+  Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32, Awsm::Types::ValueType::I32, Awsm::Types::ValueType::I32, Awsm::Types::ValueType::I32]),
+  Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
 )
 core_module.types << fd_write_type
 
@@ -24,12 +24,12 @@ core_module.imports << Awsm::AST::Import.new(
 )
 
 # Add memory
-core_module.memories << Awsm::MemType.new(Awsm::Limits.new(1_u32, nil))
+core_module.memories << Awsm::Types::MemType.new(Awsm::Types::Limits.new(1_u32, nil))
 
 # Export memory
 core_module.exports << Awsm::AST::Export.new(
   "memory",
-  Awsm::ExternalKind::Memory,
+  Awsm::Types::ExternalKind::Memory,
   0_u32
 )
 
@@ -59,9 +59,9 @@ iovec_data[7] = ((message.size >> 24) & 0xFF).to_u8
 core_module.data << Awsm::AST::Data.active(0_u32, iovec_offset, iovec_data)
 
 # Add _start function that calls fd_write
-start_type = Awsm::FuncType.new(
-  Awsm::ResultType.new([] of Awsm::ValueType),
-  Awsm::ResultType.new([] of Awsm::ValueType)
+start_type = Awsm::Types::FuncType.new(
+  Awsm::Types::ResultType.new([] of Awsm::Types::ValueType),
+  Awsm::Types::ResultType.new([] of Awsm::Types::ValueType)
 )
 core_module.types << start_type
 
@@ -79,7 +79,7 @@ start_body = [
 
 start_func = Awsm::AST::Function.new(
   type_idx: 1_u32,
-  locals: [] of Awsm::ValueType,
+  locals: [] of Awsm::Types::ValueType,
   body: start_body
 )
 core_module.function_types << 1_u32
@@ -89,7 +89,7 @@ core_module.functions << start_func
 # Function indices: 0 = fd_write (import), 1 = _start (first defined function)
 core_module.exports << Awsm::AST::Export.new(
   "_start",
-  Awsm::ExternalKind::Function,
+  Awsm::Types::ExternalKind::Function,
   1_u32 # Function index 1 (imports come first, then defined functions)
 )
 

@@ -1,6 +1,6 @@
-module Awsm
+module Awsm::Error
   # Base exception for all Awsm errors
-  class Error < Exception
+  class Base < Exception
   end
 
   # ====================
@@ -8,7 +8,7 @@ module Awsm
   # ====================
 
   # Base class for parsing errors
-  class ParseError < Error
+  class ParseError < Base
   end
 
   # Invalid magic number at start of WASM module
@@ -65,7 +65,7 @@ module Awsm
   # ====================
 
   # Base class for validation errors
-  class ValidationError < Error
+  class ValidationError < Base
   end
 
   # Type mismatch
@@ -168,7 +168,7 @@ module Awsm
   # ====================
 
   # Base class for runtime errors (traps)
-  class RuntimeError < Error
+  class RuntimeError < Base
   end
 
   # Trap - unrecoverable runtime error
@@ -285,28 +285,28 @@ module Awsm
   # ====================
 
   # Import resolution error
-  class ImportError < Error
+  class ImportError < Base
     def initialize(module_name : String, import_name : String, reason : String)
       super("Failed to resolve import #{module_name}.#{import_name}: #{reason}")
     end
   end
 
   # Export not found
-  class ExportNotFound < Error
+  class ExportNotFound < Base
     def initialize(name : String)
       super("Export not found: #{name}")
     end
   end
 
   # Not a function export
-  class NotAFunction < Error
+  class NotAFunction < Base
     def initialize(name : String)
       super("Export '#{name}' is not a function")
     end
   end
 
   # Wrong number of arguments
-  class WrongNumberOfArguments < Error
+  class WrongNumberOfArguments < Base
     def initialize(expected : Int32, got : Int32)
       super("Wrong number of arguments: expected #{expected}, got #{got}")
     end

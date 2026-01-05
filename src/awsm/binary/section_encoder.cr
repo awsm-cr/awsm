@@ -59,7 +59,7 @@ module Awsm::Binary
     #
     # *writer* - The binary writer to write the section to
     # *types* - Array of function type signatures
-    def encode_type_section(writer : Writer, types : Array(FuncType)) : Nil
+    def encode_type_section(writer : Writer, types : Array(Types::FuncType)) : Nil
       return if types.empty?
 
       write_section(writer, SectionID::Type) do |section_writer|
@@ -140,7 +140,7 @@ module Awsm::Binary
     #
     # *writer* - The binary writer to write the section to
     # *tables* - Array of table type definitions
-    def encode_table_section(writer : Writer, tables : Array(TableType)) : Nil
+    def encode_table_section(writer : Writer, tables : Array(Types::TableType)) : Nil
       return if tables.empty?
 
       write_section(writer, SectionID::Table) do |section_writer|
@@ -160,7 +160,7 @@ module Awsm::Binary
     #
     # *writer* - The binary writer to write the section to
     # *memories* - Array of memory type definitions
-    def encode_memory_section(writer : Writer, memories : Array(MemType)) : Nil
+    def encode_memory_section(writer : Writer, memories : Array(Types::MemType)) : Nil
       return if memories.empty?
 
       write_section(writer, SectionID::Memory) do |section_writer|
@@ -411,10 +411,10 @@ module Awsm::Binary
     end
 
     # Compress locals using run-length encoding
-    private def compress_locals(locals : Array(ValueType)) : Array(NamedTuple(count: UInt32, type: ValueType))
-      return [] of NamedTuple(count: UInt32, type: ValueType) if locals.empty?
+    private def compress_locals(locals : Array(Types::ValueType)) : Array(NamedTuple(count: UInt32, type: Types::ValueType))
+      return [] of NamedTuple(count: UInt32, type: Types::ValueType) if locals.empty?
 
-      compressed = [] of NamedTuple(count: UInt32, type: ValueType)
+      compressed = [] of NamedTuple(count: UInt32, type: Types::ValueType)
       current_type = locals[0]
       count = 1_u32
 

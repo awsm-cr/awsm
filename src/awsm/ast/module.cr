@@ -72,7 +72,7 @@ module Awsm::AST
     # Specifies the type and size limits of the imported table.
     struct TableImport
       # Type and limits of the imported table
-      getter table_type : TableType
+      getter table_type : Types::TableType
 
       # Creates a table import descriptor.
       def initialize(@table_type)
@@ -84,7 +84,7 @@ module Awsm::AST
     # Specifies the size limits of the imported linear memory.
     struct MemoryImport
       # Type and limits of the imported memory
-      getter mem_type : MemType
+      getter mem_type : Types::MemType
 
       # Creates a memory import descriptor.
       def initialize(@mem_type)
@@ -96,7 +96,7 @@ module Awsm::AST
     # Specifies the value type and mutability of the imported global.
     struct GlobalImport
       # Type and mutability of the imported global
-      getter global_type : GlobalType
+      getter global_type : Types::GlobalType
 
       # Creates a global import descriptor.
       def initialize(@global_type)
@@ -112,16 +112,16 @@ module Awsm::AST
   #
   # ```
   # # Export a function at index 0 with name "add"
-  # export = Export.new("add", ExternalKind::Function, 0)
+  # export = Export.new("add", Types::ExternalKind::Function, 0)
   #
   # # Export memory at index 0 with name "memory"
-  # export = Export.new("memory", ExternalKind::Memory, 0)
+  # export = Export.new("memory", Types::ExternalKind::Memory, 0)
   # ```
   struct Export
     # Name of the export (must be unique within the module)
     getter name : String
     # Kind of exported item (function, table, memory, or global)
-    getter kind : ExternalKind
+    getter kind : Types::ExternalKind
     # Index of the exported item within its index space
     getter index : UInt32
 
@@ -144,7 +144,7 @@ module Awsm::AST
   # # Simple function with no locals
   # func = Function.new(
   #   type_idx: 0,
-  #   locals: [] of ValueType,
+  #   locals: [] of Types::ValueType,
   #   body: [I32ConstInstruction.new(42)]
   # )
   # ```
@@ -152,7 +152,7 @@ module Awsm::AST
     # Index into the type section specifying the function signature
     getter type_idx : UInt32
     # Local variable types (in addition to parameters)
-    getter locals : Array(ValueType)
+    getter locals : Array(Types::ValueType)
     # Function body as a sequence of instructions
     getter body : Expression
 
@@ -174,13 +174,13 @@ module Awsm::AST
   # ```
   # # Immutable i32 global initialized to 42
   # global = Global.new(
-  #   GlobalType.new(ValueType::I32, mutable: false),
+  #   Types::GlobalType.new(Types::ValueType::I32, mutable: false),
   #   [I32ConstInstruction.new(42)]
   # )
   # ```
   struct Global
     # Type and mutability of the global
-    getter global_type : GlobalType
+    getter global_type : Types::GlobalType
     # Constant initializer expression
     getter init : Expression
 
@@ -204,7 +204,7 @@ module Awsm::AST
   # elem = Element.active(
   #   table_idx: 0,
   #   offset: [I32ConstInstruction.new(0)],
-  #   elem_type: ValueType::FuncRef,
+  #   elem_type: Types::ValueType::FuncRef,
   #   init: [
   #     [RefFuncInstruction.new(0)],
   #     [RefFuncInstruction.new(1)],
@@ -229,7 +229,7 @@ module Awsm::AST
     # Offset expression (for active mode only)
     getter offset : Expression?
     # Type of elements in this segment
-    getter elem_type : ValueType
+    getter elem_type : Types::ValueType
     # Initializer expressions for each element
     getter init : Array(Expression)
 
@@ -245,7 +245,7 @@ module Awsm::AST
     # - *offset* : Constant expression for the offset in the table
     # - *elem_type* : Type of elements
     # - *init* : Initializer expressions for each element
-    def self.active(table_idx : UInt32, offset : Expression, elem_type : ValueType, init : Array(Expression))
+    def self.active(table_idx : UInt32, offset : Expression, elem_type : Types::ValueType, init : Array(Expression))
       new(Mode::Active, table_idx, offset, elem_type, init)
     end
 
@@ -255,7 +255,7 @@ module Awsm::AST
     #
     # - *elem_type* : Type of elements
     # - *init* : Initializer expressions for each element
-    def self.passive(elem_type : ValueType, init : Array(Expression))
+    def self.passive(elem_type : Types::ValueType, init : Array(Expression))
       new(Mode::Passive, nil, nil, elem_type, init)
     end
 
@@ -265,7 +265,7 @@ module Awsm::AST
     #
     # - *elem_type* : Type of elements
     # - *init* : Initializer expressions for each element
-    def self.declarative(elem_type : ValueType, init : Array(Expression))
+    def self.declarative(elem_type : Types::ValueType, init : Array(Expression))
       new(Mode::Declarative, nil, nil, elem_type, init)
     end
   end
@@ -365,25 +365,25 @@ module Awsm::AST
   # module_ast = Module.new
   #
   # # Add type signature
-  # module_ast.types << FuncType.new([], [ValueType::I32])
+  # module_ast.types << Types::FuncType.new([], [Types::ValueType::I32])
   #
   # # Add function
   # module_ast.function_types << 0_u32
   # module_ast.functions << Function.new(
   #   type_idx: 0,
-  #   locals: [] of ValueType,
+  #   locals: [] of Types::ValueType,
   #   body: [I32ConstInstruction.new(42)]
   # )
   #
   # # Export the function
-  # module_ast.exports << Export.new("answer", ExternalKind::Function, 0)
+  # module_ast.exports << Export.new("answer", Types::ExternalKind::Function, 0)
   # ```
   class Module
     # Custom sections (can appear multiple times throughout the module)
     getter custom_sections : Array(CustomSection)
 
     # Type section - function signatures used by functions
-    getter types : Array(FuncType)
+    getter types : Array(Types::FuncType)
 
     # Import section - external definitions required by the module
     getter imports : Array(Import)
@@ -392,10 +392,10 @@ module Awsm::AST
     getter function_types : Array(UInt32)
 
     # Table section - locally defined tables
-    getter tables : Array(TableType)
+    getter tables : Array(Types::TableType)
 
     # Memory section - locally defined linear memories
-    getter memories : Array(MemType)
+    getter memories : Array(Types::MemType)
 
     # Global section - locally defined global variables
     getter globals : Array(Global)
@@ -418,11 +418,11 @@ module Awsm::AST
     # Creates a new empty module.
     def initialize
       @custom_sections = [] of CustomSection
-      @types = [] of FuncType
+      @types = [] of Types::FuncType
       @imports = [] of Import
       @function_types = [] of UInt32
-      @tables = [] of TableType
-      @memories = [] of MemType
+      @tables = [] of Types::TableType
+      @memories = [] of Types::MemType
       @globals = [] of Global
       @exports = [] of Export
       @start = nil
@@ -470,23 +470,23 @@ module Awsm::AST
     def validate_structure : Nil
       # WASM 1.0 allows at most one memory
       total_memories = @memories.size + import_memory_count
-      raise MultipleMemories.new if total_memories > 1
+      raise Error::MultipleMemories.new if total_memories > 1
 
       # WASM 1.0 allows at most one table
       total_tables = @tables.size + import_table_count
-      raise MultipleTables.new if total_tables > 1
+      raise Error::MultipleTables.new if total_tables > 1
 
       # Check for duplicate exports
       export_names = Set(String).new
       @exports.each do |exp|
-        raise DuplicateExport.new(exp.name) if export_names.includes?(exp.name)
+        raise Error::DuplicateExport.new(exp.name) if export_names.includes?(exp.name)
         export_names << exp.name
       end
 
       # Function section and code section must have same length
       # Note: function_types are for defined functions only (not imported)
       if @function_types.size != @functions.size
-        raise ValidationError.new(
+        raise Error::ValidationError.new(
           "Function section size (#{@function_types.size}) != Code section size (#{@functions.size})"
         )
       end

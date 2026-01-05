@@ -369,9 +369,9 @@ describe "Fiber Integration" do
       linker = Awsm::Runtime::Linker.new
 
       # Generic function using the low-level API for flexibility
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32, Awsm::ValueType::I64]),
-        Awsm::ResultType.new([Awsm::ValueType::I64])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32, Awsm::Types::ValueType::I64]),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I64])
       )
 
       linker.define_function("env", "combine", func_type) do |args|

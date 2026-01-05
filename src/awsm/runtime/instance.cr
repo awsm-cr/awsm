@@ -126,28 +126,28 @@ module Awsm::Runtime
       @module.imports.each do |import|
         import_value = linker.get(import.module_name, import.name)
         unless import_value
-          raise ImportError.new(import.module_name, import.name, "not found in linker")
+          raise Error::ImportError.new(import.module_name, import.name, "not found in linker")
         end
 
         case import.kind
         when .function?
           unless import_value.is_a?(Store::FunctionInstance)
-            raise ImportError.new(import.module_name, import.name, "expected function, got #{import_value.class}")
+            raise Error::ImportError.new(import.module_name, import.name, "expected function, got #{import_value.class}")
           end
           @function_addrs << @store.add_function(import_value)
         when .table?
           unless import_value.is_a?(Store::TableInstance)
-            raise ImportError.new(import.module_name, import.name, "expected table, got #{import_value.class}")
+            raise Error::ImportError.new(import.module_name, import.name, "expected table, got #{import_value.class}")
           end
           @table_addrs << @store.add_table(import_value)
         when .memory?
           unless import_value.is_a?(Memory)
-            raise ImportError.new(import.module_name, import.name, "expected memory, got #{import_value.class}")
+            raise Error::ImportError.new(import.module_name, import.name, "expected memory, got #{import_value.class}")
           end
           @memory_addrs << @store.add_memory(import_value)
         when .global?
           unless import_value.is_a?(Store::GlobalInstance)
-            raise ImportError.new(import.module_name, import.name, "expected global, got #{import_value.class}")
+            raise Error::ImportError.new(import.module_name, import.name, "expected global, got #{import_value.class}")
           end
           @global_addrs << @store.add_global(import_value)
         end
@@ -216,7 +216,7 @@ module Awsm::Runtime
 
         # Get the memory instance
         mem_idx = data.mem_idx || 0_u32
-        raise ValidationError.new("Data segment memory index out of bounds") if mem_idx >= @memory_addrs.size
+        raise Error::ValidationError.new("Data segment memory index out of bounds") if mem_idx >= @memory_addrs.size
 
         memory = @store.memory(@memory_addrs[mem_idx])
 
@@ -241,7 +241,7 @@ module Awsm::Runtime
 
         # Get the table instance
         table_idx = elem.table_idx || 0_u32
-        raise ValidationError.new("Element segment table index out of bounds") if table_idx >= @table_addrs.size
+        raise Error::ValidationError.new("Element segment table index out of bounds") if table_idx >= @table_addrs.size
 
         table = @store.table(@table_addrs[table_idx])
 
@@ -261,7 +261,7 @@ module Awsm::Runtime
                      when .func_ref?
                        value.as_func_ref
                      else
-                       raise TypeMismatch.new("funcref", value.kind.to_s)
+                       raise Error::TypeMismatch.new("funcref", value.kind.to_s)
                      end
 
           # Store in table

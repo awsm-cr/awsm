@@ -249,7 +249,7 @@ describe "WASM Integration" do
       store = Awsm::Runtime::Store.new
 
       # Add memory to store
-      limits = Awsm::Limits.new(min: 1_u32, max: nil)
+      limits = Awsm::Types::Limits.new(min: 1_u32, max: nil)
       memory = Awsm::Runtime::Memory.new(limits)
       store.add_memory(memory)
 
@@ -529,9 +529,9 @@ describe "WASM Integration" do
       store = Awsm::Runtime::Store.new
 
       # Create a simple function type
-      func_type = Awsm::FuncType.new(
-        Awsm::ResultType.new([Awsm::ValueType::I32]),
-        Awsm::ResultType.new([Awsm::ValueType::I32])
+      func_type = Awsm::Types::FuncType.new(
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32]),
+        Awsm::Types::ResultType.new([Awsm::Types::ValueType::I32])
       )
 
       # Create a linker and define a host function

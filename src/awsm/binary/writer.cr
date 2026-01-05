@@ -96,12 +96,12 @@ module Awsm::Binary
     end
 
     # Write a value type
-    def write_value_type(type : ValueType) : Nil
+    def write_value_type(type : Types::ValueType) : Nil
       write_byte(type.value)
     end
 
     # Write a result type (vector of value types)
-    def write_result_type(result_type : ResultType) : Nil
+    def write_result_type(result_type : Types::ResultType) : Nil
       write_u32(result_type.types.size.to_u32)
       result_type.types.each do |type|
         write_value_type(type)
@@ -109,14 +109,14 @@ module Awsm::Binary
     end
 
     # Write a function type
-    def write_func_type(func_type : FuncType) : Nil
+    def write_func_type(func_type : Types::FuncType) : Nil
       write_byte(0x60_u8) # Function type tag
       write_result_type(func_type.params)
       write_result_type(func_type.results)
     end
 
     # Write limits
-    def write_limits(limits : Limits) : Nil
+    def write_limits(limits : Types::Limits) : Nil
       if max = limits.max
         write_byte(0x01_u8) # Has max
         write_u32(limits.min)
@@ -128,18 +128,18 @@ module Awsm::Binary
     end
 
     # Write memory type
-    def write_mem_type(mem_type : MemType) : Nil
+    def write_mem_type(mem_type : Types::MemType) : Nil
       write_limits(mem_type.limits)
     end
 
     # Write table type
-    def write_table_type(table_type : TableType) : Nil
+    def write_table_type(table_type : Types::TableType) : Nil
       write_value_type(table_type.elem_type)
       write_limits(table_type.limits)
     end
 
     # Write global type
-    def write_global_type(global_type : GlobalType) : Nil
+    def write_global_type(global_type : Types::GlobalType) : Nil
       write_value_type(global_type.value_type)
       write_byte(global_type.mutable ? 0x01_u8 : 0x00_u8)
     end
