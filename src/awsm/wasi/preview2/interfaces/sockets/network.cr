@@ -1,4 +1,4 @@
-require "vsock"
+require "socket"
 
 module Awsm::WASI::Preview2
   # wasi:sockets/network interface
@@ -35,6 +35,8 @@ module Awsm::WASI::Preview2
       InvalidArgument
       # Operation would block
       WouldBlock
+      # Name could not be resolved
+      NameUnresolvable
     end
 
     # IP address family
@@ -59,21 +61,15 @@ module Awsm::WASI::Preview2
       end
     end
 
-    # Convert VSock address to WASI IP socket address
-    def self.from_vsock_address(addr : VSock::Address) : IpSocketAddress
-      family = addr.ipv6? ? IpAddressFamily::IPv6 : IpAddressFamily::IPv4
-      IpSocketAddress.new(family, addr.host, addr.port.to_u16)
+    # Convert Socket::IPAddress to WASI IP socket address
+    def self.from_socket_address(addr : ::Socket::IPAddress) : IpSocketAddress
+      family = addr.family.inet6? ? IpAddressFamily::IPv6 : IpAddressFamily::IPv4
+      IpSocketAddress.new(family, addr.address, addr.port.to_u16)
     end
 
-    # Convert WASI IP socket address to VSock address
-    def self.to_vsock_address(addr : IpSocketAddress) : VSock::Address
-      family = case addr.address[0]
-               when IpAddressFamily::IPv6
-                 VSock::Address::Family::IPv6
-               else
-                 VSock::Address::Family::IPv4
-               end
-      VSock::Address.new(family, addr.address[1], addr.port.to_i32)
+    # Convert WASI IP socket address to Socket::IPAddress
+    def self.to_socket_address(addr : IpSocketAddress) : ::Socket::IPAddress
+      ::Socket::IPAddress.new(addr.address[1], addr.port.to_i32)
     end
   end
 end

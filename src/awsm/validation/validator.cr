@@ -1,3 +1,4 @@
+require "logit"
 require "./context"
 require "../ast/module"
 require "../ast/instruction"
@@ -7,8 +8,57 @@ module Awsm::Validation
   module Validator
     extend self
 
+    # Check for unsupported WebAssembly features and reject them explicitly
+    #
+    # This runtime currently does not support:
+    # - SIMD (v128 type and SIMD instructions)
+    # - Threads/Atomics (shared memory, atomic instructions)
+    # - Exception Handling (try/catch/throw)
+    # - Tail Calls (return_call, return_call_indirect)
+    private def check_unsupported_features(mod : AST::Module) : Nil
+      # Check for SIMD: v128 type in function signatures, locals, or globals
+      mod.types.each_with_index do |func_type, idx|
+        func_type.params.types.each do |param_type|
+          if param_type.v128?
+            raise Error::ValidationError.new("SIMD (v128 type) is not supported - found in function type #{idx} parameters")
+          end
+        end
+        func_type.results.types.each do |result_type|
+          if result_type.v128?
+            raise Error::ValidationError.new("SIMD (v128 type) is not supported - found in function type #{idx} results")
+          end
+        end
+      end
+
+      mod.globals.each_with_index do |global, idx|
+        if global.global_type.value_type.v128?
+          raise Error::ValidationError.new("SIMD (v128 type) is not supported - found in global #{idx}")
+        end
+      end
+
+      mod.functions.each_with_index do |func, idx|
+        func.locals.each do |local_type|
+          if local_type.v128?
+            raise Error::ValidationError.new("SIMD (v128 type) is not supported - found in function #{idx} locals")
+          end
+        end
+      end
+
+      # Note: Shared memory (threads feature) would be detected during parsing
+      # when the memory flags byte has bit 1 set. The parser would reject this
+      # before we get to validation. Similarly, atomic instructions (0xFE prefix)
+      # and exception handling instructions would fail during parsing.
+      #
+      # Tail call instructions (return_call 0x12, return_call_indirect 0x13) would
+      # also be rejected during opcode parsing if not supported.
+    end
+
     # Validate a complete module
+    @[Logit::Log]
     def validate(mod : AST::Module) : Nil
+      # First check for unsupported features
+      check_unsupported_features(mod)
+
       # Module structure validation is done during parsing
       # Here we do type checking
 
@@ -38,6 +88,7 @@ module Awsm::Validation
     end
 
     # Validate a function body
+    @[Logit::Log]
     def validate_function(mod : AST::Module, func : AST::Function, func_idx : UInt32) : Nil
       # Get function type
       type_idx = mod.function_types[func_idx]
@@ -64,6 +115,7 @@ module Awsm::Validation
     end
 
     # Validate an expression (sequence of instructions)
+    @[Logit::Log(log_args: false)]
     def validate_expression(ctx : Context, expr : AST::Expression) : Nil
       expr.each do |instr|
         validate_instruction(ctx, instr)

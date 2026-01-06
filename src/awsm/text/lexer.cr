@@ -123,7 +123,7 @@ module Awsm::Text
   # - `\XX` - Hex byte (e.g., `\0A` for newline)
   # - `\u{...}` - Unicode codepoint (e.g., `\u{1F4A9}`)
   class Lexer
-    @source : String
+    getter source : String
     @pos : Int32
     @line : Int32
     @column : Int32
@@ -140,6 +140,15 @@ module Awsm::Text
       @line = 1
       @column = 1
       @current_char = @source.size > 0 ? @source[0] : nil
+    end
+
+    # Get remaining source from current position to end
+    def remaining_source : String
+      if @pos < @source.size
+        @source[@pos..]
+      else
+        ""
+      end
     end
 
     # Get current location
@@ -238,14 +247,28 @@ module Awsm::Text
     end
 
     # Read identifier ($name or keyword)
+    # Also handles special WAST syntax like nan:canonical, nan:arithmetic
+    # and WAT memarg syntax like offset=0, align=1
     private def read_identifier : String
       start_pos = @pos
       loc = current_location
 
       # Identifiers can start with $ or alphanumeric/special chars
+      # The ':' is included to support WAST nan:canonical, nan:arithmetic syntax
+      # The '+' is included to support WAST +nan:0xNNNNNN syntax
       while c = @current_char
-        break unless c.alphanumeric? || c == '_' || c == '.' || c == '$' || c == '-' || c == ':'
+        break unless c.alphanumeric? || c == '_' || c == '.' || c == '$' || c == '-' || c == ':' || c == '+'
         advance
+      end
+
+      # Handle WAT memarg syntax: keyword followed by = and number (e.g., offset=0, align=1)
+      if @current_char == '=' && @pos > start_pos
+        advance # consume '='
+        # Read the following number (may be hex)
+        while c = @current_char
+          break unless c.alphanumeric? || c == '_' || c == 'x' || c == 'X'
+          advance
+        end
       end
 
       @source[start_pos...@pos]
@@ -449,7 +472,13 @@ module Awsm::Text
       end
 
       # Special float values (nan, inf, -inf, +inf)
+      # Also handle WAST-specific nan:canonical and nan:arithmetic
       if c == 'n' && peek == 'a' && peek(2) == 'n'
+        # Check if it's nan:canonical or nan:arithmetic (WAST syntax)
+        if peek(3) == ':'
+          value = read_identifier
+          return Token.new(TokenType::Keyword, value, loc)
+        end
         value = read_float
         return Token.new(TokenType::Float, value, loc)
       end
@@ -459,17 +488,31 @@ module Awsm::Text
         return Token.new(TokenType::Float, value, loc)
       end
 
-      # Check for signed special floats (-inf, +inf)
+      # Check for signed special floats (-inf, +inf, -nan, +nan)
       if (c == '-' || c == '+') && peek == 'i' && peek(2) == 'n' && peek(3) == 'f'
         value = read_float
         return Token.new(TokenType::Float, value, loc)
       end
 
+      # Check for signed NaN (-nan, +nan, or with payload like -nan:0x200000)
+      if (c == '-' || c == '+') && peek == 'n' && peek(2) == 'a' && peek(3) == 'n'
+        sign = c
+        # Check if it's nan:canonical, nan:arithmetic, or nan:0xNNNNN (WAST syntax)
+        # peek(4) is the char after "nan" (sign is at pos 0)
+        if peek(4) == ':'
+          value = read_identifier  # reads -nan:... or +nan:... as one token
+          return Token.new(TokenType::Keyword, value, loc)
+        end
+        value = read_float  # reads -nan or +nan
+        return Token.new(TokenType::Float, value, loc)
+      end
+
       # Number (integer or float)
-      # Float if it contains '.', 'e', 'E', 'p', 'P'
+      # Float if it contains '.', 'e', 'E' (decimal only), 'p', 'P' (hex only)
       if c.ascii_number? || c == '-' || c == '+'
         # Peek ahead to determine if it's a float
         is_float = false
+        is_hex = false
         temp_pos = @pos
 
         # Skip sign if present
@@ -477,10 +520,24 @@ module Awsm::Text
           temp_pos += 1
         end
 
+        # Check if it's hex
+        if @source[temp_pos]? == '0' && (@source[temp_pos + 1]? == 'x' || @source[temp_pos + 1]? == 'X')
+          is_hex = true
+          temp_pos += 2
+        end
+
         # Look ahead for float indicators
         while temp_pos < @source.size
           temp_c = @source[temp_pos]
-          if temp_c == '.' || temp_c == 'e' || temp_c == 'E' || temp_c == 'p' || temp_c == 'P'
+          if temp_c == '.'
+            is_float = true
+            break
+          elsif is_hex && (temp_c == 'p' || temp_c == 'P')
+            # Hex float exponent marker
+            is_float = true
+            break
+          elsif !is_hex && (temp_c == 'e' || temp_c == 'E')
+            # Decimal float exponent marker (not valid for hex)
             is_float = true
             break
           end

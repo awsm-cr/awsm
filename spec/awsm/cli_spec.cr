@@ -3,79 +3,84 @@ require "../spec_helper"
 describe "Awsm::CLI" do
   describe "#run" do
     it "shows help with no arguments" do
-      cli = Awsm::CLI.new
+      output = IO::Memory.new
+      cli = Awsm::CLI.new(output)
       exit_code = cli.run([] of String)
       exit_code.should eq(0)
+      output.to_s.should contain("AWSM - WebAssembly Component Model Tools")
+      output.to_s.should contain("Commands:")
     end
 
     it "shows help with help command" do
-      cli = Awsm::CLI.new
+      output = IO::Memory.new
+      cli = Awsm::CLI.new(output)
       exit_code = cli.run(["help"])
       exit_code.should eq(0)
+      output.to_s.should contain("AWSM - WebAssembly Component Model Tools")
     end
 
     it "shows version with version command" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["version"])
       exit_code.should eq(0)
     end
 
     it "shows version with --version flag" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["--version"])
       exit_code.should eq(0)
     end
 
     it "shows help with -h flag" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["-h"])
       exit_code.should eq(0)
     end
 
     it "shows help with --help flag" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["--help"])
       exit_code.should eq(0)
     end
 
     it "errors on unknown command" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["unknown-command"])
       exit_code.should eq(1)
     end
 
     it "errors on invalid option" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["--invalid-option"])
       exit_code.should eq(1)
     end
 
     it "requires input file for parse-wit" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["parse-wit"])
       exit_code.should eq(1)
     end
 
     it "errors on missing input file for parse-wit" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["parse-wit", "-i", "nonexistent.wit"])
       exit_code.should eq(1)
     end
 
     it "requires input file for parse-component" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["parse-component"])
       exit_code.should eq(1)
     end
 
     it "requires input file for validate" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["validate"])
       exit_code.should eq(1)
     end
 
     it "requires input file for inspect" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["inspect"])
       exit_code.should eq(1)
     end
@@ -92,7 +97,7 @@ describe "Awsm::CLI" do
 
       File.write("spec/fixtures/test.wit", wit_content)
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["parse-wit", "-i", "spec/fixtures/test.wit"])
       exit_code.should eq(0)
 
@@ -110,7 +115,7 @@ describe "Awsm::CLI" do
 
       File.write("spec/fixtures/test-pkg.wit", wit_content)
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["parse-wit", "-i", "spec/fixtures/test-pkg.wit"])
       exit_code.should eq(0)
 
@@ -126,7 +131,7 @@ describe "Awsm::CLI" do
 
       File.write("spec/fixtures/input.wit", wit_content)
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["parse-wit", "-i", "spec/fixtures/input.wit", "-o", "spec/fixtures/output.wit"])
       exit_code.should eq(0)
 
@@ -152,7 +157,7 @@ describe "Awsm::CLI" do
 
       File.write("spec/fixtures/minimal.wasm", bytes)
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["parse-component", "-i", "spec/fixtures/minimal.wasm"])
       exit_code.should eq(0)
 
@@ -171,7 +176,7 @@ describe "Awsm::CLI" do
 
       File.write("spec/fixtures/valid.wasm", bytes)
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["validate", "-i", "spec/fixtures/valid.wasm"])
       exit_code.should eq(0)
 
@@ -202,7 +207,7 @@ describe "Awsm::CLI" do
 
       File.write("spec/fixtures/invalid.wasm", io.to_slice)
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["validate", "-i", "spec/fixtures/invalid.wasm"])
       exit_code.should eq(1)
 
@@ -221,7 +226,7 @@ describe "Awsm::CLI" do
 
       File.write("spec/fixtures/inspect.wasm", bytes)
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["inspect", "-i", "spec/fixtures/inspect.wasm"])
       exit_code.should eq(0)
 
@@ -231,13 +236,13 @@ describe "Awsm::CLI" do
 
   describe "run command" do
     it "requires input file" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["run"])
       exit_code.should eq(1)
     end
 
     it "returns error for non-existent file" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["run", "-i", "nonexistent.wasm"])
       exit_code.should eq(1)
     end
@@ -245,7 +250,7 @@ describe "Awsm::CLI" do
     it "returns error for invalid WASM file" do
       File.write("spec/fixtures/invalid_run.txt", "not a wasm file")
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["run", "-i", "spec/fixtures/invalid_run.txt"])
       exit_code.should eq(1)
 
@@ -273,7 +278,7 @@ describe "Awsm::CLI" do
 
       File.write("spec/fixtures/simple.wasm", wasm_bytes)
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["run", "-i", "spec/fixtures/simple.wasm", "-v"])
       exit_code.should eq(0)
 
@@ -288,7 +293,7 @@ describe "Awsm::CLI" do
 
       File.write("spec/fixtures/noexport.wasm", io.to_slice)
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["run", "-i", "spec/fixtures/noexport.wasm"])
       exit_code.should eq(1) # Should fail - no _start or main
 
@@ -303,7 +308,7 @@ describe "Awsm::CLI" do
 
       File.write("spec/fixtures/args.wasm", io.to_slice)
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["run", "-i", "spec/fixtures/args.wasm", "arg1", "arg2"])
       # Will fail due to no exports, but args should be parsed correctly
       exit_code.should eq(1)
@@ -319,7 +324,7 @@ describe "Awsm::CLI" do
 
       File.write("spec/fixtures/env.wasm", io.to_slice)
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["run", "-i", "spec/fixtures/env.wasm", "--env", "FOO=bar", "--env", "BAZ=qux"])
       exit_code.should eq(1) # Will fail due to no exports
 
@@ -327,7 +332,7 @@ describe "Awsm::CLI" do
     end
 
     it "rejects invalid env format" do
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["run", "-i", "dummy.wasm", "--env", "INVALID"])
       exit_code.should eq(1)
     end
@@ -340,7 +345,7 @@ describe "Awsm::CLI" do
 
       File.write("spec/fixtures/preopen.wasm", io.to_slice)
 
-      cli = Awsm::CLI.new
+      cli = Awsm::CLI.new(IO::Memory.new)
       exit_code = cli.run(["run", "-i", "spec/fixtures/preopen.wasm", "--dir", "spec/fixtures"])
       exit_code.should eq(1) # Will fail due to no exports
 

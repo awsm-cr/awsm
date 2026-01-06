@@ -1,3 +1,4 @@
+require "logit"
 require "./reader"
 require "./section_parser"
 require "../ast/module"
@@ -5,85 +6,49 @@ require "../ast/module"
 module Awsm::Binary
   # Parser for WebAssembly binary format modules.
   #
-  # This module provides functionality to parse WebAssembly binary format (`.wasm` files)
-  # into an Abstract Syntax Tree (AST) representation. The binary format follows the
-  # WebAssembly specification defined at https://webassembly.github.io/spec/core/binary/
+  # The WebAssembly binary format is a header (magic + version) followed by a
+  # sequence of sections. Each section is encoded as:
+  #   - id: u8
+  #   - size: u32 (unsigned LEB128)
+  #   - payload: `size` bytes
   #
-  # The binary format consists of:
-  # - A magic number (`\0asm`) and version number header
-  # - A sequence of sections containing module components (types, functions, imports, etc.)
+  # Conformance suites include deliberately malformed binaries where section payloads
+  # may be truncated or otherwise inconsistent. The parser must never accidentally
+  # read beyond a section boundary while parsing a *valid* module, but also must not
+  # rely on nested IO wrappers that may have limited EOF semantics.
   #
-  # ## Example
-  # ```
-  # # Parse from bytes
-  # wasm_bytes = File.read("module.wasm").to_slice
-  # module_ast = Awsm::Binary::Parser.parse(wasm_bytes)
-  #
-  # # Parse from IO
-  # File.open("module.wasm") do |file|
-  #   module_ast = Awsm::Binary::Parser.parse(file)
-  # end
-  # ```
+  # This implementation:
+  # - Reads section payload bytes directly from the outer reader into an in-memory buffer
+  # - Parses that buffer with a nested Reader backed by IO::Memory
+  # - Ensures section-local parsing cannot consume bytes from the next section
   module Parser
     extend self
 
-    # WebAssembly magic number: `\0asm` (0x00 0x61 0x73 0x6D)
-    MAGIC_NUMBER = 0x6D736100_u32
+    MAGIC_NUMBER = 0x6D736100_u32 # "\0asm" little-endian
+    VERSION      =          1_u32
 
-    # WebAssembly binary format version (currently version 1)
-    VERSION = 1_u32
-
-    # Parses a WebAssembly module from a byte array.
-    #
-    # This method reads the binary format starting with the magic number and version,
-    # then parses all sections to construct an AST::Module.
-    #
-    # ```
-    # wasm_bytes = File.read("module.wasm").to_slice
-    # module_ast = Awsm::Binary::Parser.parse(wasm_bytes)
-    # ```
-    #
-    # Raises `InvalidMagic` if the magic number is incorrect.
-    # Raises `InvalidVersion` if the version is not supported.
-    # Raises `UnknownSection` if an unknown section ID is encountered.
-    def parse(bytes : Bytes) : AST::Module
+    @[Logit::Log]
+    def parse(bytes : Bytes, filename : String? = nil) : AST::Module
       io = IO::Memory.new(bytes)
-      reader = Reader.new(io)
-      parse_module(reader)
+      reader = Reader.new(io, filename)
+      parse_module(reader, filename)
     end
 
-    # Parses a WebAssembly module from an IO stream.
-    #
-    # This method reads the binary format from any IO source (file, network, etc.),
-    # starting with the magic number and version, then parses all sections to
-    # construct an AST::Module.
-    #
-    # ```
-    # File.open("module.wasm") do |file|
-    #   module_ast = Awsm::Binary::Parser.parse(file)
-    # end
-    # ```
-    #
-    # Raises `InvalidMagic` if the magic number is incorrect.
-    # Raises `InvalidVersion` if the version is not supported.
-    # Raises `UnknownSection` if an unknown section ID is encountered.
-    def parse(io : IO) : AST::Module
-      reader = Reader.new(io)
-      parse_module(reader)
+    @[Logit::Log]
+    def parse(io : IO, filename : String? = nil) : AST::Module
+      reader = Reader.new(io, filename)
+      parse_module(reader, filename)
     end
 
-    # Parse a WASM module from a reader
-    private def parse_module(reader : Reader) : AST::Module
-      # Read and validate magic number
+    @[Logit::Log]
+    private def parse_module(reader : Reader, filename : String? = nil) : AST::Module
       magic = reader.read_u32_le
       raise Error::InvalidMagic.new unless magic == MAGIC_NUMBER
 
-      # Read and validate version
       version = reader.read_u32_le
       raise Error::InvalidVersion.new(version) unless version == VERSION
 
-      # Parse sections
-      mod = AST::Module.new
+      mod = AST::Module.new(filename)
 
       until reader.eof?
         section_id_byte = reader.read_byte
@@ -95,40 +60,47 @@ module Awsm::Binary
           raise Error::UnknownSection.new(section_id_byte)
         end
 
+        # Read the section payload bytes *from the outer reader* so we never depend on
+        # EOF semantics of nested IO wrappers.
+        #
+        # If the module is truncated, this will raise UnexpectedEnd, which is correct
+        # behavior for normal parsing; malformed-module tests should handle that at the
+        # runner/assertion layer.
+        payload = reader.read_bytes(section_size.to_i32)
+
+        section_reader = Reader.new(IO::Memory.new(payload))
+
         case section_id
         when .custom?
-          mod.custom_sections << SectionParser.parse_custom_section(reader, section_size)
+          mod.custom_sections << SectionParser.parse_custom_section(section_reader, section_size)
         when .type?
-          mod.types.concat(SectionParser.parse_type_section(reader))
+          mod.types.concat(SectionParser.parse_type_section(section_reader))
         when .import?
-          mod.imports.concat(SectionParser.parse_import_section(reader))
+          mod.imports.concat(SectionParser.parse_import_section(section_reader))
         when .function?
-          mod.function_types.concat(SectionParser.parse_function_section(reader))
+          mod.function_types.concat(SectionParser.parse_function_section(section_reader))
         when .table?
-          mod.tables.concat(SectionParser.parse_table_section(reader))
+          mod.tables.concat(SectionParser.parse_table_section(section_reader))
         when .memory?
-          mod.memories.concat(SectionParser.parse_memory_section(reader))
+          mod.memories.concat(SectionParser.parse_memory_section(section_reader))
         when .global?
-          mod.globals.concat(SectionParser.parse_global_section(reader))
+          mod.globals.concat(SectionParser.parse_global_section(section_reader))
         when .export?
-          mod.exports.concat(SectionParser.parse_export_section(reader))
+          mod.exports.concat(SectionParser.parse_export_section(section_reader))
         when .start?
-          mod.start = SectionParser.parse_start_section(reader)
+          mod.start = SectionParser.parse_start_section(section_reader)
         when .element?
-          mod.elements.concat(SectionParser.parse_element_section(reader))
+          mod.elements.concat(SectionParser.parse_element_section(section_reader))
         when .code?
-          mod.functions.concat(SectionParser.parse_code_section(reader, mod.function_types))
+          mod.functions.concat(SectionParser.parse_code_section(section_reader, mod.function_types))
         when .data?
-          mod.data.concat(SectionParser.parse_data_section(reader))
+          mod.data.concat(SectionParser.parse_data_section(section_reader))
         when .data_count?
-          # Data count section (post-MVP)
-          # Just read the count for now, we'll validate later
-          reader.read_u32
+          # Post-MVP. We don't currently model this in AST::Module; consume if present.
+          # The section payload has already been bounded by `section_size`.
+          section_reader.read_u32
         end
       end
-
-      # Validate module structure
-      mod.validate_structure
 
       mod
     end

@@ -317,6 +317,115 @@ describe "Awsm::Component::CanonicalABI" do
       value = lifter.lift_value(borrow_type, 0_u32)
       value.as_i64.should eq(42)
     end
+
+    it "lifts string values (UTF-16 BMP characters)" do
+      # "Hello" in UTF-16LE: H=0x0048, e=0x0065, l=0x006C, l=0x006C, o=0x006F
+      memory = Bytes[
+        0x48, 0x00, # H
+        0x65, 0x00, # e
+        0x6C, 0x00, # l
+        0x6C, 0x00, # l
+        0x6F, 0x00, # o
+      ]
+      options = Awsm::Component::CanonicalABI::Options.new(encoding: Awsm::Component::CanonicalABI::Encoding::UTF16)
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      str = lifter.lift_string(0_u32, 10_u32)
+      str.should eq("Hello")
+    end
+
+    it "lifts string values (UTF-16 with surrogate pairs)" do
+      # "A😀B" - 'A', emoji (U+1F600), 'B'
+      # U+1F600 = 0x1F600 -> surrogate pair: high=0xD83D, low=0xDE00
+      memory = Bytes[
+        0x41, 0x00, # A
+        0x3D, 0xD8, # high surrogate (0xD83D little-endian)
+        0x00, 0xDE, # low surrogate (0xDE00 little-endian)
+        0x42, 0x00, # B
+      ]
+      options = Awsm::Component::CanonicalABI::Options.new(encoding: Awsm::Component::CanonicalABI::Encoding::UTF16)
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      str = lifter.lift_string(0_u32, 8_u32)
+      str.should eq("A😀B")
+    end
+
+    it "lifts string values (Compact UTF-16 as Latin-1 with odd pointer)" do
+      # "Hello" in Latin-1: just the ASCII bytes
+      memory = Bytes[
+        0x00, # padding to make string start at odd address
+        0x48, # H
+        0x65, # e
+        0x6C, # l
+        0x6C, # l
+        0x6F, # o
+      ]
+      options = Awsm::Component::CanonicalABI::Options.new(encoding: Awsm::Component::CanonicalABI::Encoding::CompactUTF16)
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      # ptr=1 (odd) signals Latin-1
+      str = lifter.lift_string(1_u32, 5_u32)
+      str.should eq("Hello")
+    end
+
+    it "lifts string values (Compact UTF-16 as UTF-16 with even pointer)" do
+      # "Hi" in UTF-16LE at even address
+      memory = Bytes[
+        0x48, 0x00, # H
+        0x69, 0x00, # i
+      ]
+      options = Awsm::Component::CanonicalABI::Options.new(encoding: Awsm::Component::CanonicalABI::Encoding::CompactUTF16)
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      # ptr=0 (even) signals UTF-16
+      str = lifter.lift_string(0_u32, 4_u32)
+      str.should eq("Hi")
+    end
+
+    it "lifts Latin-1 characters with codes > 127" do
+      # Latin-1 extended chars: 'é' (0xE9), 'ñ' (0xF1), '©' (0xA9)
+      memory = Bytes[
+        0x00, # padding for odd address
+        0xE9, # é
+        0xF1, # ñ
+        0xA9, # ©
+      ]
+      options = Awsm::Component::CanonicalABI::Options.new(encoding: Awsm::Component::CanonicalABI::Encoding::CompactUTF16)
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      str = lifter.lift_string(1_u32, 3_u32)
+      str.should eq("éñ©")
+    end
+
+    it "raises on invalid UTF-16 with odd byte count" do
+      memory = Bytes[0x48, 0x00, 0x65] # Odd number of bytes
+      options = Awsm::Component::CanonicalABI::Options.new(encoding: Awsm::Component::CanonicalABI::Encoding::UTF16)
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      expect_raises(Exception, "Invalid UTF-16: odd byte count") do
+        lifter.lift_string(0_u32, 3_u32)
+      end
+    end
+
+    it "raises on invalid UTF-16 with lone low surrogate" do
+      memory = Bytes[0x00, 0xDE, 0x00, 0x00] # Low surrogate without high
+      options = Awsm::Component::CanonicalABI::Options.new(encoding: Awsm::Component::CanonicalABI::Encoding::UTF16)
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      expect_raises(Exception, "Invalid UTF-16: unexpected low surrogate") do
+        lifter.lift_string(0_u32, 4_u32)
+      end
+    end
+
+    it "raises on truncated surrogate pair" do
+      memory = Bytes[0x3D, 0xD8] # High surrogate only
+      options = Awsm::Component::CanonicalABI::Options.new(encoding: Awsm::Component::CanonicalABI::Encoding::UTF16)
+      lifter = Awsm::Component::CanonicalABI::Lifter.new(memory, options)
+
+      expect_raises(Exception, "Invalid UTF-16: truncated surrogate pair") do
+        lifter.lift_string(0_u32, 2_u32)
+      end
+    end
   end
 
   describe "Lowerer" do

@@ -1,3 +1,5 @@
+require "logit"
+
 module Awsm::Runtime
   # The executor manages the execution context for running WebAssembly instructions.
   #
@@ -46,9 +48,24 @@ module Awsm::Runtime
     # Execution limits configuration
     getter limits : ExecutionLimits
 
+    # Instance address spaces for the currently executing module instance.
+    # These must be set by the caller (ModuleInstance) before executing any code,
+    # otherwise memory/table/global ops may accidentally read from the wrong store entries
+    # when multiple modules share a Store (as in the conformance runner).
+    @memory_addrs : Array(UInt32)? = nil
+    @table_addrs : Array(UInt32)? = nil
+    @function_addrs : Array(UInt32)? = nil
+
+    # The module currently being executed (set by ModuleInstance).
+    #
+    # Needed for correct block type index arity lookups (`block_type.type_index?`)
+    # which reference the module's type section.
+    @current_module : AST::Module? = nil
+
     @locals : Array(Value)
     @pc : Int32            # Program counter
     @branch_depth : Int32? # Track pending branches (nil = no branch, N = branch to depth N)
+    @call_depth : UInt32   # Current call depth (for call stack limit checking)
 
     # Creates a new executor.
     #
@@ -62,6 +79,25 @@ module Awsm::Runtime
       @pc = 0
       @branch_depth = nil
       @instruction_count = 0_u64
+      @current_module = nil
+      @call_depth = 0_u32
+    end
+
+    # Sets the current module instance address spaces for this executor call.
+    #
+    # ModuleInstance MUST call this before executing any wasm code, otherwise memory/table ops
+    # will not know which store indices correspond to the module's memory/table 0.
+    def set_instance_addrs(
+      *,
+      memory_addrs : Array(UInt32),
+      table_addrs : Array(UInt32)? = nil,
+      function_addrs : Array(UInt32)? = nil,
+      current_module : AST::Module? = nil,
+    ) : Nil
+      @memory_addrs = memory_addrs
+      @table_addrs = table_addrs if table_addrs
+      @function_addrs = function_addrs if function_addrs
+      @current_module = current_module if current_module
     end
 
     # Resets the instruction counter to zero.
@@ -83,6 +119,7 @@ module Awsm::Runtime
     #
     # Returns an array of values matching the function's result types.
     # Raises `WrongNumberOfArguments` if the argument count doesn't match.
+    @[Logit::Log]
     def call(func_idx : UInt32, args : Array(Value)) : Array(Value)
       func = @store.function(func_idx)
 
@@ -97,6 +134,8 @@ module Awsm::Runtime
       # Dispatch based on function type
       case func
       when Store::WasmFunction
+        # ModuleInstance is responsible for setting @current_module via `set_instance_addrs`.
+        # This avoids relying on Store::WasmFunction carrying module context.
         execute_function(func, args)
       when Store::HostFunction
         func.invoke(args)
@@ -130,55 +169,77 @@ module Awsm::Runtime
     #
     # Returns an array of values matching the function's result types.
     # Raises `CallStackLimitExceeded` if the call stack depth limit is exceeded.
+    @[Logit::Log]
     def execute_function(func : Store::WasmFunction, args : Array(Value)) : Array(Value)
       # Check call depth limit
       if max_depth = @limits.max_call_depth
-        if @control_stack.size >= max_depth
+        if @call_depth >= max_depth
           raise Error::CallStackLimitExceeded.new(max_depth)
         end
       end
 
-      # Initialize locals with parameters and local variables
-      @locals = args.dup
+      # Increment call depth
+      @call_depth += 1
 
-      # Add local variables (initialized to zero)
-      func.locals[args.size..].each do |local_type|
-        @locals << default_value(local_type)
-      end
+      begin
+        # Initialize locals with parameters and local variables
+        @locals = args.dup
 
-      # Push function frame
-      @control_stack.push(ControlFrame.new(
-        kind: ControlFrame::Kind::Function,
-        arity: func.type.results.types.size,
-        stack_height: @operand_stack.size,
-        continuation: func.code.body.size
-      ))
-
-      # Execute function body
-      @pc = 0
-      execute_block(func.code.body)
-
-      # Pop function frame
-      frame = @control_stack.pop
-
-      # Check if function returned via branch
-      if bd = @branch_depth
-        if bd == 0
-          # Branch targeted this function - results are already on stack
-          @branch_depth = nil
-        else
-          # Branch should have been handled by now
-          raise "Unexpected branch depth after function execution"
+        # Add local variables (initialized to zero)
+        func.locals[args.size..].each do |local_type|
+          @locals << default_value(local_type)
         end
-      end
 
-      # Collect return values (they're on top of the stack)
-      results = [] of Value
-      frame.arity.times do
-        results.unshift(@operand_stack.pop)
-      end
+        # Push function frame
+        @control_stack.push(ControlFrame.new(
+          kind: ControlFrame::Kind::Function,
+          arity: func.type.results.types.size,
+          stack_height: @operand_stack.size,
+          continuation: func.code.body.size
+        ))
+        # Execute function body
+        @pc = 0
+        execute_block(func.code.body)
 
-      results
+        # Pop function frame
+        frame = @control_stack.pop
+
+        # Check if function returned via branch
+        if bd = @branch_depth
+          if bd == 0
+            # Branch targeted this function - results are already on stack
+            @branch_depth = nil
+          else
+            # Branch should have been handled by now
+            raise "Unexpected branch depth after function execution"
+          end
+        end
+
+        # Collect return values (they're on top of the stack)
+        #
+        # NOTE: When control flow returns via `br`/`return`, the branch handler is responsible
+        # for resetting the operand stack to the target frame's entry height and leaving
+        # exactly `frame.arity` values on top of stack. However, if there is a mismatch in
+        # intermediate block/label handling, blindly popping can underflow.
+        #
+        # To make this robust (and spec-consistent about not consuming below the function
+        # entry stack height), only pop down to `frame.stack_height` plus `frame.arity`.
+        results = [] of Value
+
+        required_size = frame.stack_height + frame.arity
+        if @operand_stack.size < required_size
+          # Keep the existing behavior (error) but with a clearer message at the accurate site.
+          raise Error::StackUnderflow.new
+        end
+
+        frame.arity.times do
+          results.unshift(@operand_stack.pop)
+        end
+
+        results
+      ensure
+        @call_depth -= 1
+      end
     end
 
     # Executes a block of instructions.
@@ -188,6 +249,7 @@ module Awsm::Runtime
     #
     # Parameters:
     # - `instructions`: Array of instructions to execute
+    @[Logit::Log]
     private def execute_block(instructions : Array(AST::Instruction)) : Nil
       while @pc < instructions.size && @branch_depth.nil?
         instr = instructions[@pc]
@@ -312,22 +374,49 @@ module Awsm::Runtime
         b = @operand_stack.pop_i32
         a = @operand_stack.pop_i32
         raise Error::DivisionByZero.new if b == 0
-        @operand_stack.push(Value.i32(a // b))
+        raise Error::IntegerOverflow.new("i32.div_s") if a == Int32::MIN && b == -1
+
+        # Wasm signed division is truncating toward zero.
+        # Crystal's `//` is floored division, so negative quotients differ by 1 in many cases.
+        @operand_stack.push(Value.i32(a.tdiv(b)))
       when .i32_div_u?
-        b = @operand_stack.pop_i32.to_u32
-        a = @operand_stack.pop_i32.to_u32
-        raise Error::DivisionByZero.new if b == 0
-        @operand_stack.push(Value.i32((a // b).to_i32))
+        # Normalize to UInt64 so we can safely handle the full unsigned i32 domain and
+        # avoid any host overflow paths, then truncate back to 32-bit.
+        # IMPORTANT: `to_u32` on a negative Int32 can raise host overflow.
+        # WASM i32 values are 32-bit bit-patterns, so reinterpret the bits instead.
+        b_u32 = @operand_stack.pop_i32.unsafe_as(UInt32)
+        a_u32 = @operand_stack.pop_i32.unsafe_as(UInt32)
+        raise Error::DivisionByZero.new if b_u32 == 0_u32
+
+        q_u32 = ((a_u32.to_u64 // b_u32.to_u64) & 0xFFFF_FFFF_u64).to_u32
+        @operand_stack.push(Value.i32(q_u32.unsafe_as(Int32)))
       when .i32_rem_s?
         b = @operand_stack.pop_i32
         a = @operand_stack.pop_i32
         raise Error::DivisionByZero.new if b == 0
-        @operand_stack.push(Value.i32(a % b))
+
+        # Wasm signed remainder is defined in terms of truncating division:
+        #   a - trunc(a / b) * b
+        # Crystal's `%` pairs with floored division, so it differs for negative operands.
+        #
+        # Special case: INT_MIN % -1 is defined to be 0 in Wasm, but Crystal's remainder
+        # may overflow internally computing the quotient, so avoid host overflow.
+        if a == Int32::MIN && b == -1
+          @operand_stack.push(Value.i32(0))
+        else
+          @operand_stack.push(Value.i32(a.remainder(b)))
+        end
       when .i32_rem_u?
-        b = @operand_stack.pop_i32.to_u32
-        a = @operand_stack.pop_i32.to_u32
-        raise Error::DivisionByZero.new if b == 0
-        @operand_stack.push(Value.i32((a % b).to_i32))
+        # Normalize to UInt64 so we can safely handle the full unsigned i32 domain and
+        # avoid any host overflow paths, then truncate back to 32-bit.
+        # IMPORTANT: `to_u32` on a negative Int32 can raise host overflow.
+        # WASM i32 values are 32-bit bit-patterns, so reinterpret the bits instead.
+        b_u32 = @operand_stack.pop_i32.unsafe_as(UInt32)
+        a_u32 = @operand_stack.pop_i32.unsafe_as(UInt32)
+        raise Error::DivisionByZero.new if b_u32 == 0_u32
+
+        r_u32 = ((a_u32.to_u64 % b_u32.to_u64) & 0xFFFF_FFFF_u64).to_u32
+        @operand_stack.push(Value.i32(r_u32.unsafe_as(Int32)))
 
         # i32 bitwise
       when .i32_and?
@@ -352,26 +441,26 @@ module Awsm::Runtime
         @operand_stack.push(Value.i32(a >> (b % 32)))
       when .i32_shr_u?
         b = @operand_stack.pop_i32
-        a = @operand_stack.pop_i32.to_u32
-        @operand_stack.push(Value.i32((a >> (b % 32)).to_i32))
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
+        @operand_stack.push(Value.i32((a >> (b % 32)).unsafe_as(Int32)))
       when .i32_rotl?
         b = @operand_stack.pop_i32
-        a = @operand_stack.pop_i32.to_u32
-        @operand_stack.push(Value.i32(a.rotate_left(b % 32).to_i32))
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
+        @operand_stack.push(Value.i32(a.rotate_left(b % 32).unsafe_as(Int32)))
       when .i32_rotr?
         b = @operand_stack.pop_i32
-        a = @operand_stack.pop_i32.to_u32
-        @operand_stack.push(Value.i32(a.rotate_right(b % 32).to_i32))
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
+        @operand_stack.push(Value.i32(a.rotate_right(b % 32).unsafe_as(Int32)))
 
         # i32 unary
       when .i32_clz?
-        a = @operand_stack.pop_i32.to_u32
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
         @operand_stack.push(Value.i32(a.leading_zeros_count.to_i32))
       when .i32_ctz?
-        a = @operand_stack.pop_i32.to_u32
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
         @operand_stack.push(Value.i32(a.trailing_zeros_count.to_i32))
       when .i32_popcnt?
-        a = @operand_stack.pop_i32.to_u32
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
         @operand_stack.push(Value.i32(a.popcount.to_i32))
 
         # i32 comparison
@@ -391,43 +480,43 @@ module Awsm::Runtime
         a = @operand_stack.pop_i32
         @operand_stack.push(Value.i32(a < b ? 1 : 0))
       when .i32_lt_u?
-        b = @operand_stack.pop_i32.to_u32
-        a = @operand_stack.pop_i32.to_u32
+        b = @operand_stack.pop_i32.unsafe_as(UInt32)
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
         @operand_stack.push(Value.i32(a < b ? 1 : 0))
       when .i32_gt_s?
         b = @operand_stack.pop_i32
         a = @operand_stack.pop_i32
         @operand_stack.push(Value.i32(a > b ? 1 : 0))
       when .i32_gt_u?
-        b = @operand_stack.pop_i32.to_u32
-        a = @operand_stack.pop_i32.to_u32
+        b = @operand_stack.pop_i32.unsafe_as(UInt32)
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
         @operand_stack.push(Value.i32(a > b ? 1 : 0))
       when .i32_le_s?
         b = @operand_stack.pop_i32
         a = @operand_stack.pop_i32
         @operand_stack.push(Value.i32(a <= b ? 1 : 0))
       when .i32_le_u?
-        b = @operand_stack.pop_i32.to_u32
-        a = @operand_stack.pop_i32.to_u32
+        b = @operand_stack.pop_i32.unsafe_as(UInt32)
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
         @operand_stack.push(Value.i32(a <= b ? 1 : 0))
       when .i32_ge_s?
         b = @operand_stack.pop_i32
         a = @operand_stack.pop_i32
         @operand_stack.push(Value.i32(a >= b ? 1 : 0))
       when .i32_ge_u?
-        b = @operand_stack.pop_i32.to_u32
-        a = @operand_stack.pop_i32.to_u32
+        b = @operand_stack.pop_i32.unsafe_as(UInt32)
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
         @operand_stack.push(Value.i32(a >= b ? 1 : 0))
 
         # i64 unary
       when .i64_clz?
-        a = @operand_stack.pop_i64.to_u64
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
         @operand_stack.push(Value.i64(a.leading_zeros_count.to_i64))
       when .i64_ctz?
-        a = @operand_stack.pop_i64.to_u64
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
         @operand_stack.push(Value.i64(a.trailing_zeros_count.to_i64))
       when .i64_popcnt?
-        a = @operand_stack.pop_i64.to_u64
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
         @operand_stack.push(Value.i64(a.popcount.to_i64))
 
         # i64 arithmetic
@@ -447,22 +536,47 @@ module Awsm::Runtime
         b = @operand_stack.pop_i64
         a = @operand_stack.pop_i64
         raise Error::DivisionByZero.new if b == 0
-        @operand_stack.push(Value.i64(a // b))
+        raise Error::IntegerOverflow.new("i64.div_s") if a == Int64::MIN && b == -1
+
+        # Wasm signed division is truncating toward zero.
+        @operand_stack.push(Value.i64(a.tdiv(b)))
       when .i64_div_u?
-        b = @operand_stack.pop_i64.to_u64
-        a = @operand_stack.pop_i64.to_u64
+        # IMPORTANT: `to_u64` on a negative Int64 can raise host overflow.
+        # WASM i64 values are 64-bit bit-patterns, so reinterpret the bits instead.
+        b = @operand_stack.pop_i64.unsafe_as(UInt64)
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
         raise Error::DivisionByZero.new if b == 0
-        @operand_stack.push(Value.i64((a // b).to_i64))
+
+        q = a // b
+        # Wasm i64 values are 64-bit bit-patterns; converting a UInt64 quotient into i64
+        # must preserve the bit pattern (wrap), not overflow-check.
+        @operand_stack.push(Value.i64(q.unsafe_as(Int64)))
       when .i64_rem_s?
         b = @operand_stack.pop_i64
         a = @operand_stack.pop_i64
         raise Error::DivisionByZero.new if b == 0
-        @operand_stack.push(Value.i64(a % b))
+
+        # Wasm signed remainder is defined in terms of truncating division:
+        #   a - trunc(a / b) * b
+        # Crystal's `%` pairs with floored division, so it differs for negative operands.
+        #
+        # Special case: INT_MIN % -1 is defined to be 0 in Wasm, but Crystal's remainder
+        # may overflow internally computing the quotient, so avoid host overflow.
+        if a == Int64::MIN && b == -1
+          @operand_stack.push(Value.i64(0))
+        else
+          @operand_stack.push(Value.i64(a.remainder(b)))
+        end
       when .i64_rem_u?
-        b = @operand_stack.pop_i64.to_u64
-        a = @operand_stack.pop_i64.to_u64
+        # IMPORTANT: `to_u64` on a negative Int64 can raise host overflow.
+        # WASM i64 values are 64-bit bit-patterns, so reinterpret the bits instead.
+        b = @operand_stack.pop_i64.unsafe_as(UInt64)
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
         raise Error::DivisionByZero.new if b == 0
-        @operand_stack.push(Value.i64((a % b).to_i64))
+        r = a % b
+        # Wasm i64 values are 64-bit bit-patterns; converting a UInt64 remainder into i64
+        # must preserve the bit pattern (wrap), not overflow-check.
+        @operand_stack.push(Value.i64(r.unsafe_as(Int64)))
 
         # i64 bitwise
       when .i64_and?
@@ -487,16 +601,16 @@ module Awsm::Runtime
         @operand_stack.push(Value.i64(a >> (b % 64)))
       when .i64_shr_u?
         b = @operand_stack.pop_i64
-        a = @operand_stack.pop_i64.to_u64
-        @operand_stack.push(Value.i64((a >> (b % 64)).to_i64))
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
+        @operand_stack.push(Value.i64((a >> (b % 64)).unsafe_as(Int64)))
       when .i64_rotl?
         b = @operand_stack.pop_i64
-        a = @operand_stack.pop_i64.to_u64
-        @operand_stack.push(Value.i64(a.rotate_left(b % 64).to_i64))
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
+        @operand_stack.push(Value.i64(a.rotate_left(b % 64).unsafe_as(Int64)))
       when .i64_rotr?
         b = @operand_stack.pop_i64
-        a = @operand_stack.pop_i64.to_u64
-        @operand_stack.push(Value.i64(a.rotate_right(b % 64).to_i64))
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
+        @operand_stack.push(Value.i64(a.rotate_right(b % 64).unsafe_as(Int64)))
 
         # i64 comparison
       when .i64_eqz?
@@ -515,41 +629,45 @@ module Awsm::Runtime
         a = @operand_stack.pop_i64
         @operand_stack.push(Value.i32(a < b ? 1 : 0))
       when .i64_lt_u?
-        b = @operand_stack.pop_i64.to_u64
-        a = @operand_stack.pop_i64.to_u64
+        b = @operand_stack.pop_i64.unsafe_as(UInt64)
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
         @operand_stack.push(Value.i32(a < b ? 1 : 0))
       when .i64_gt_s?
         b = @operand_stack.pop_i64
         a = @operand_stack.pop_i64
         @operand_stack.push(Value.i32(a > b ? 1 : 0))
       when .i64_gt_u?
-        b = @operand_stack.pop_i64.to_u64
-        a = @operand_stack.pop_i64.to_u64
+        b = @operand_stack.pop_i64.unsafe_as(UInt64)
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
         @operand_stack.push(Value.i32(a > b ? 1 : 0))
       when .i64_le_s?
         b = @operand_stack.pop_i64
         a = @operand_stack.pop_i64
         @operand_stack.push(Value.i32(a <= b ? 1 : 0))
       when .i64_le_u?
-        b = @operand_stack.pop_i64.to_u64
-        a = @operand_stack.pop_i64.to_u64
+        b = @operand_stack.pop_i64.unsafe_as(UInt64)
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
         @operand_stack.push(Value.i32(a <= b ? 1 : 0))
       when .i64_ge_s?
         b = @operand_stack.pop_i64
         a = @operand_stack.pop_i64
         @operand_stack.push(Value.i32(a >= b ? 1 : 0))
       when .i64_ge_u?
-        b = @operand_stack.pop_i64.to_u64
-        a = @operand_stack.pop_i64.to_u64
+        b = @operand_stack.pop_i64.unsafe_as(UInt64)
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
         @operand_stack.push(Value.i32(a >= b ? 1 : 0))
 
-        # f32 unary
+        # f32 unary - use bit manipulation to preserve NaN payloads
       when .f32_abs?
         a = @operand_stack.pop_f32
-        @operand_stack.push(Value.f32(a.abs.to_f32))
+        bits = a.unsafe_as(UInt32)
+        result_bits = bits & 0x7FFFFFFF_u32 # Clear sign bit
+        @operand_stack.push(Value.f32(result_bits.unsafe_as(Float32)))
       when .f32_neg?
         a = @operand_stack.pop_f32
-        @operand_stack.push(Value.f32(-a))
+        bits = a.unsafe_as(UInt32)
+        result_bits = bits ^ 0x80000000_u32 # Toggle sign bit
+        @operand_stack.push(Value.f32(result_bits.unsafe_as(Float32)))
       when .f32_ceil?
         a = @operand_stack.pop_f32
         @operand_stack.push(Value.f32(a.ceil.to_f32))
@@ -586,15 +704,48 @@ module Awsm::Runtime
       when .f32_min?
         b = @operand_stack.pop_f32
         a = @operand_stack.pop_f32
-        @operand_stack.push(Value.f32(a < b ? a : b))
+        # Wasm min/max semantics:
+        # - If either operand is NaN, the result is NaN (propagate a NaN).
+        # - min(-0.0, +0.0) = -0.0 ; max(-0.0, +0.0) = +0.0
+        if a.nan? || b.nan?
+          @operand_stack.push(Value.f32(Float32::NAN))
+        elsif a == 0.0_f32 && b == 0.0_f32
+          # Prefer -0.0 for min (if either is negative zero)
+          # Crystal sign_bit returns -1 for negative, 1 for positive
+          a_neg = a.sign_bit < 0
+          b_neg = b.sign_bit < 0
+          @operand_stack.push(Value.f32(a_neg || b_neg ? -0.0_f32 : 0.0_f32))
+        else
+          @operand_stack.push(Value.f32(a < b ? a : b))
+        end
       when .f32_max?
         b = @operand_stack.pop_f32
         a = @operand_stack.pop_f32
-        @operand_stack.push(Value.f32(a > b ? a : b))
+        # Wasm min/max semantics:
+        # - If either operand is NaN, the result is NaN (propagate a NaN).
+        # - min(-0.0, +0.0) = -0.0 ; max(-0.0, +0.0) = +0.0
+        if a.nan? || b.nan?
+          @operand_stack.push(Value.f32(Float32::NAN))
+        elsif a == 0.0_f32 && b == 0.0_f32
+          # Prefer +0.0 for max (only -0.0 if both are negative zero)
+          # Crystal sign_bit returns -1 for negative, 1 for positive
+          a_neg = a.sign_bit < 0
+          b_neg = b.sign_bit < 0
+          @operand_stack.push(Value.f32(a_neg && b_neg ? -0.0_f32 : 0.0_f32))
+        else
+          @operand_stack.push(Value.f32(a > b ? a : b))
+        end
       when .f32_copysign?
         b = @operand_stack.pop_f32
         a = @operand_stack.pop_f32
-        @operand_stack.push(Value.f32((a.abs * (b < 0 ? -1.0_f32 : 1.0_f32)).to_f32))
+        # Wasm copysign is a bit-level operation:
+        # - result magnitude comes from `a`
+        # - result sign bit comes from `b`
+        # This must preserve signed zero and NaN sign bits (do not use numeric comparisons).
+        a_bits = a.unsafe_as(UInt32)
+        b_bits = b.unsafe_as(UInt32)
+        res_bits = (a_bits & 0x7FFF_FFFF_u32) | (b_bits & 0x8000_0000_u32)
+        @operand_stack.push(Value.f32(res_bits.unsafe_as(Float32)))
 
         # f32 comparison
       when .f32_eq?
@@ -622,13 +773,17 @@ module Awsm::Runtime
         a = @operand_stack.pop_f32
         @operand_stack.push(Value.i32(a >= b ? 1 : 0))
 
-        # f64 unary
+        # f64 unary - use bit manipulation to preserve NaN payloads
       when .f64_abs?
         a = @operand_stack.pop_f64
-        @operand_stack.push(Value.f64(a.abs))
+        bits = a.unsafe_as(UInt64)
+        result_bits = bits & 0x7FFFFFFFFFFFFFFF_u64 # Clear sign bit
+        @operand_stack.push(Value.f64(result_bits.unsafe_as(Float64)))
       when .f64_neg?
         a = @operand_stack.pop_f64
-        @operand_stack.push(Value.f64(-a))
+        bits = a.unsafe_as(UInt64)
+        result_bits = bits ^ 0x8000000000000000_u64 # Toggle sign bit
+        @operand_stack.push(Value.f64(result_bits.unsafe_as(Float64)))
       when .f64_ceil?
         a = @operand_stack.pop_f64
         @operand_stack.push(Value.f64(a.ceil))
@@ -665,15 +820,48 @@ module Awsm::Runtime
       when .f64_min?
         b = @operand_stack.pop_f64
         a = @operand_stack.pop_f64
-        @operand_stack.push(Value.f64(a < b ? a : b))
+        # Wasm min/max semantics:
+        # - If either operand is NaN, the result is NaN (propagate a NaN).
+        # - min(-0.0, +0.0) = -0.0 ; max(-0.0, +0.0) = +0.0
+        if a.nan? || b.nan?
+          @operand_stack.push(Value.f64(Float64::NAN))
+        elsif a == 0.0_f64 && b == 0.0_f64
+          # Prefer -0.0 for min (if either is negative zero)
+          # Crystal sign_bit returns -1 for negative, 1 for positive
+          a_neg = a.sign_bit < 0
+          b_neg = b.sign_bit < 0
+          @operand_stack.push(Value.f64(a_neg || b_neg ? -0.0_f64 : 0.0_f64))
+        else
+          @operand_stack.push(Value.f64(a < b ? a : b))
+        end
       when .f64_max?
         b = @operand_stack.pop_f64
         a = @operand_stack.pop_f64
-        @operand_stack.push(Value.f64(a > b ? a : b))
+        # Wasm min/max semantics:
+        # - If either operand is NaN, the result is NaN (propagate a NaN).
+        # - min(-0.0, +0.0) = -0.0 ; max(-0.0, +0.0) = +0.0
+        if a.nan? || b.nan?
+          @operand_stack.push(Value.f64(Float64::NAN))
+        elsif a == 0.0_f64 && b == 0.0_f64
+          # Prefer +0.0 for max (only -0.0 if both are negative zero)
+          # Crystal sign_bit returns -1 for negative, 1 for positive
+          a_neg = a.sign_bit < 0
+          b_neg = b.sign_bit < 0
+          @operand_stack.push(Value.f64(a_neg && b_neg ? -0.0_f64 : 0.0_f64))
+        else
+          @operand_stack.push(Value.f64(a > b ? a : b))
+        end
       when .f64_copysign?
         b = @operand_stack.pop_f64
         a = @operand_stack.pop_f64
-        @operand_stack.push(Value.f64(a.abs * (b < 0 ? -1.0 : 1.0)))
+        # Wasm copysign is a bit-level operation:
+        # - result magnitude comes from `a`
+        # - result sign bit comes from `b`
+        # This must preserve signed zero and NaN sign bits (do not use numeric comparisons).
+        a_bits = a.unsafe_as(UInt64)
+        b_bits = b.unsafe_as(UInt64)
+        res_bits = (a_bits & 0x7FFF_FFFF_FFFF_FFFF_u64) | (b_bits & 0x8000_0000_0000_0000_u64)
+        @operand_stack.push(Value.f64(res_bits.unsafe_as(Float64)))
 
         # f64 comparison
       when .f64_eq?
@@ -704,79 +892,143 @@ module Awsm::Runtime
         # Conversions
       when .i32_wrap_i64?
         a = @operand_stack.pop_i64
-        @operand_stack.push(Value.i32(a.to_i32))
+        # WASM wrap just takes the low 32 bits, no overflow check
+        @operand_stack.push(Value.i32((a & 0xFFFFFFFF).to_i32!))
       when .i32_trunc_f32_s?
         a = @operand_stack.pop_f32
-        raise "Invalid conversion: NaN" if a.nan?
-        raise "Integer overflow" if a.infinite?
-        @operand_stack.push(Value.i32(a.trunc.to_i32))
+        # Wasm semantics:
+        # - NaN traps (invalid conversion)
+        # - +/-inf traps (integer overflow)
+        # - out of range traps (integer overflow)
+        # Note: Int32::MAX.to_f32 rounds up to 2147483648.0, so we check truncated value
+        raise Error::InvalidConversion.new("f32", "i32") if a.nan?
+        raise Error::IntegerOverflow.new("i32.trunc_f32_s") if a.infinite?
+        truncated = a.trunc
+        # Valid range: [-2^31, 2^31-1]. Since f32 can't represent 2^31-1 exactly, check >= 2^31
+        raise Error::IntegerOverflow.new("i32.trunc_f32_s") if truncated < -2147483648_f32 || truncated >= 2147483648_f32
+        @operand_stack.push(Value.i32(truncated.to_i32!))
       when .i32_trunc_f32_u?
         a = @operand_stack.pop_f32
-        raise "Invalid conversion: NaN" if a.nan?
-        raise "Integer overflow" if a.infinite?
-        @operand_stack.push(Value.i32(a.trunc.to_u32.to_i32))
+        raise Error::InvalidConversion.new("f32", "i32") if a.nan?
+        raise Error::IntegerOverflow.new("i32.trunc_f32_u") if a.infinite?
+        # valid range is [0, 2^32-1]; check truncated value. Use >= 2^32 since f32 can't represent 2^32-1 exactly
+        truncated = a.trunc
+        raise Error::IntegerOverflow.new("i32.trunc_f32_u") if truncated < 0_f32 || truncated >= 4_294_967_296_f32
+        u = truncated.to_u64
+        @operand_stack.push(Value.i32(u.to_u32!.unsafe_as(Int32)))
       when .i32_trunc_f64_s?
         a = @operand_stack.pop_f64
-        raise "Invalid conversion: NaN" if a.nan?
-        raise "Integer overflow" if a.infinite?
-        @operand_stack.push(Value.i32(a.trunc.to_i32))
+        raise Error::InvalidConversion.new("f64", "i32") if a.nan?
+        raise Error::IntegerOverflow.new("i32.trunc_f64_s") if a.infinite?
+        truncated = a.trunc
+        # f64 can represent 2^31-1 exactly, so use > for upper bound
+        raise Error::IntegerOverflow.new("i32.trunc_f64_s") if truncated < -2147483648_f64 || truncated > 2147483647_f64
+        @operand_stack.push(Value.i32(truncated.to_i32!))
       when .i32_trunc_f64_u?
         a = @operand_stack.pop_f64
-        raise "Invalid conversion: NaN" if a.nan?
-        raise "Integer overflow" if a.infinite?
-        @operand_stack.push(Value.i32(a.trunc.to_u32.to_i32))
+        raise Error::InvalidConversion.new("f64", "i32") if a.nan?
+        raise Error::IntegerOverflow.new("i32.trunc_f64_u") if a.infinite?
+        # valid range is [0, 2^32-1]; f64 can represent these exactly
+        truncated = a.trunc
+        raise Error::IntegerOverflow.new("i32.trunc_f64_u") if truncated < 0_f64 || truncated > 4_294_967_295_f64
+        u = truncated.to_u64
+        @operand_stack.push(Value.i32(u.to_u32!.unsafe_as(Int32)))
       when .i64_extend_i32_s?
         a = @operand_stack.pop_i32
         @operand_stack.push(Value.i64(a.to_i64))
       when .i64_extend_i32_u?
-        a = @operand_stack.pop_i32.to_u32
+        # Wasm i32 values are 32-bit bit-patterns. Extending unsigned must reinterpret bits as u32,
+        # not overflow-check a signed->unsigned conversion.
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
         @operand_stack.push(Value.i64(a.to_i64))
       when .i64_trunc_f32_s?
         a = @operand_stack.pop_f32
-        raise "Invalid conversion: NaN" if a.nan?
-        raise "Integer overflow" if a.infinite?
-        @operand_stack.push(Value.i64(a.trunc.to_i64))
+        raise Error::InvalidConversion.new("f32", "i64") if a.nan?
+        raise Error::IntegerOverflow.new("i64.trunc_f32_s") if a.infinite?
+        truncated = a.trunc.to_f64  # Use f64 for precise range check
+        # Valid range: [-2^63, 2^63-1]. Since neither f32 nor f64 can represent 2^63-1 exactly, use >= 2^63
+        raise Error::IntegerOverflow.new("i64.trunc_f32_s") if truncated < -9223372036854775808_f64 || truncated >= 9223372036854775808_f64
+        @operand_stack.push(Value.i64(truncated.to_i64!))
       when .i64_trunc_f32_u?
         a = @operand_stack.pop_f32
-        raise "Invalid conversion: NaN" if a.nan?
-        raise "Integer overflow" if a.infinite?
-        @operand_stack.push(Value.i64(a.trunc.to_u64.to_i64))
+        raise Error::InvalidConversion.new("f32", "i64") if a.nan?
+        raise Error::IntegerOverflow.new("i64.trunc_f32_u") if a.infinite?
+        # valid range is [0, 2^64-1]; check truncated value (small negatives like -0x1p-149 truncate to 0)
+        truncated = a.trunc.to_f64
+        raise Error::IntegerOverflow.new("i64.trunc_f32_u") if truncated < 0_f64
+        # 2^64 = 18446744073709551616.0; values >= 2^64 trap
+        raise Error::IntegerOverflow.new("i64.trunc_f32_u") if truncated >= 18_446_744_073_709_551_616_f64
+        @operand_stack.push(Value.i64(truncated.to_u64!.unsafe_as(Int64)))
       when .i64_trunc_f64_s?
         a = @operand_stack.pop_f64
-        raise "Invalid conversion: NaN" if a.nan?
-        raise "Integer overflow" if a.infinite?
-        @operand_stack.push(Value.i64(a.trunc.to_i64))
+        raise Error::InvalidConversion.new("f64", "i64") if a.nan?
+        raise Error::IntegerOverflow.new("i64.trunc_f64_s") if a.infinite?
+        truncated = a.trunc
+        # Int64::MAX.to_f64 rounds up, so check truncated value against exact bounds
+        raise Error::IntegerOverflow.new("i64.trunc_f64_s") if truncated < -9223372036854775808_f64 || truncated >= 9223372036854775808_f64
+        @operand_stack.push(Value.i64(truncated.to_i64!))
       when .i64_trunc_f64_u?
         a = @operand_stack.pop_f64
-        raise "Invalid conversion: NaN" if a.nan?
-        raise "Integer overflow" if a.infinite?
-        @operand_stack.push(Value.i64(a.trunc.to_u64.to_i64))
+        raise Error::InvalidConversion.new("f64", "i64") if a.nan?
+        raise Error::IntegerOverflow.new("i64.trunc_f64_u") if a.infinite?
+        # valid range is [0, 2^64-1]; check truncated value (small negatives truncate to 0)
+        truncated = a.trunc
+        raise Error::IntegerOverflow.new("i64.trunc_f64_u") if truncated < 0_f64
+        # 2^64 = 18446744073709551616.0; values >= 2^64 trap
+        raise Error::IntegerOverflow.new("i64.trunc_f64_u") if truncated >= 18_446_744_073_709_551_616_f64
+        @operand_stack.push(Value.i64(truncated.to_u64!.unsafe_as(Int64)))
       when .f32_convert_i32_s?
         a = @operand_stack.pop_i32
         @operand_stack.push(Value.f32(a.to_f32))
       when .f32_convert_i32_u?
-        a = @operand_stack.pop_i32.to_u32
+        # Unsigned conversion must treat the i32 as a 32-bit bit-pattern (two's complement),
+        # not attempt a checked signed->unsigned conversion.
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
         @operand_stack.push(Value.f32(a.to_f32))
       when .f32_convert_i64_s?
         a = @operand_stack.pop_i64
         @operand_stack.push(Value.f32(a.to_f32))
       when .f32_convert_i64_u?
-        a = @operand_stack.pop_i64.to_u64
+        # Unsigned conversion must treat the i64 as a 64-bit bit-pattern (two's complement),
+        # not attempt a checked signed->unsigned conversion.
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
         @operand_stack.push(Value.f32(a.to_f32))
       when .f32_demote_f64?
         a = @operand_stack.pop_f64
-        @operand_stack.push(Value.f32(a.to_f32))
+        # WASM demote: Crystal's to_f32 throws OverflowError for large values.
+        # IEEE-754 rounding: values close to Float32::MAX should round to it, not infinity.
+        # The threshold is Float32::MAX + 0.5 ULP = Float32::MAX + 0.5 * 2^104
+        # = 3.4028235677973366e+38 (exactly, as f64)
+        max_roundable = 3.4028235677973366e+38_f64
+        result = if a.nan?
+                   Float32::NAN
+                 elsif a >= max_roundable
+                   Float32::INFINITY
+                 elsif a <= -max_roundable
+                   -Float32::INFINITY
+                 elsif a > Float32::MAX.to_f64
+                   Float32::MAX
+                 elsif a < -Float32::MAX.to_f64
+                   -Float32::MAX
+                 else
+                   a.to_f32
+                 end
+        @operand_stack.push(Value.f32(result))
       when .f64_convert_i32_s?
         a = @operand_stack.pop_i32
         @operand_stack.push(Value.f64(a.to_f64))
       when .f64_convert_i32_u?
-        a = @operand_stack.pop_i32.to_u32
+        # Unsigned conversion must treat the i32 as a 32-bit bit-pattern (two's complement),
+        # not attempt a checked signed->unsigned conversion.
+        a = @operand_stack.pop_i32.unsafe_as(UInt32)
         @operand_stack.push(Value.f64(a.to_f64))
       when .f64_convert_i64_s?
         a = @operand_stack.pop_i64
         @operand_stack.push(Value.f64(a.to_f64))
       when .f64_convert_i64_u?
-        a = @operand_stack.pop_i64.to_u64
+        # Unsigned conversion must treat the i64 as a 64-bit bit-pattern (two's complement),
+        # not attempt a checked signed->unsigned conversion.
+        a = @operand_stack.pop_i64.unsafe_as(UInt64)
         @operand_stack.push(Value.f64(a.to_f64))
       when .f64_promote_f32?
         a = @operand_stack.pop_f32
@@ -795,6 +1047,38 @@ module Awsm::Runtime
       when .f64_reinterpret_i64?
         a = @operand_stack.pop_i64
         @operand_stack.push(Value.f64(a.unsafe_as(Float64)))
+
+        # Sign-extension operators (sign-extension proposal; now part of the core test suite)
+        #
+        # Important: these are defined as *bit-level* sign-extension from a smaller width.
+        # Do NOT use narrowing conversions like `to_i8`/`to_i16` directly on the full value,
+        # because Crystal can raise OverflowError when the value is out of range for the
+        # destination type. Instead, mask down to the source width, then sign-extend.
+      when .i32_extend8_s?
+        a = @operand_stack.pop_i32
+        x = a & 0xFF
+        x = x - 0x100 if (x & 0x80) != 0
+        @operand_stack.push(Value.i32(x))
+      when .i32_extend16_s?
+        a = @operand_stack.pop_i32
+        x = a & 0xFFFF
+        x = x - 0x1_0000 if (x & 0x8000) != 0
+        @operand_stack.push(Value.i32(x))
+      when .i64_extend8_s?
+        a = @operand_stack.pop_i64
+        x = a & 0xFF_i64
+        x = x - 0x100_i64 if (x & 0x80_i64) != 0
+        @operand_stack.push(Value.i64(x))
+      when .i64_extend16_s?
+        a = @operand_stack.pop_i64
+        x = a & 0xFFFF_i64
+        x = x - 0x1_0000_i64 if (x & 0x8000_i64) != 0
+        @operand_stack.push(Value.i64(x))
+      when .i64_extend32_s?
+        a = @operand_stack.pop_i64
+        x = a & 0xFFFF_FFFF_i64
+        x = x - 0x1_0000_0000_i64 if (x & 0x8000_0000_i64) != 0
+        @operand_stack.push(Value.i64(x))
 
         # Reference instructions
       when .ref_is_null?
@@ -849,17 +1133,19 @@ module Awsm::Runtime
 
     # Execute block instruction
     private def execute_block_struct(instr : AST::BlockInstruction) : Nil
-      # Determine result arity from block type
+      # Determine param and result arity from block type
+      param_arity = get_block_arity(instr.block_type, results: false)
       arity = get_block_arity(instr.block_type, results: true)
 
       # Push control frame
+      # The stack_height must be BELOW the params (they're consumed by the block).
+      # When branching, we unwind to stack_height and leave arity values on top.
       @control_stack.push(ControlFrame.new(
         kind: ControlFrame::Kind::Block,
         arity: arity,
-        stack_height: @operand_stack.size,
+        stack_height: @operand_stack.size - param_arity,
         continuation: 0 # Not used for blocks (branch exits to after block)
       ))
-
       # Execute block body
       saved_pc = @pc
       @pc = 0
@@ -891,11 +1177,16 @@ module Awsm::Runtime
 
       loop do
         # Push control frame
+        #
+        # IMPORTANT: `stack_height` must represent the operand stack height *at block entry*
+        # (before any label parameters are consumed for the loop body). The loop label’s
+        # arity is the parameter count, and a branch to the loop re-enters with those
+        # parameters on the stack, so the entry height is the current stack size.
         @control_stack.push(ControlFrame.new(
           kind: ControlFrame::Kind::Loop,
           arity: param_arity,
-          stack_height: @operand_stack.size - param_arity, # Params are on stack
-          continuation: 0                                  # Branch restarts loop
+          stack_height: @operand_stack.size, # Params are on stack at entry height
+          continuation: 0                    # Branch restarts loop
         ))
 
         # Execute loop body
@@ -931,10 +1222,22 @@ module Awsm::Runtime
       when .empty?
         0
       when .value_type?
+        # Single-value result only. Multi-value blocks must come from `.type_index?`.
         results ? 1 : 0
       when .type_index?
-        func_type = @store.function(block_type.type_index.not_nil!).type
+        # Multi-value block/loop/if signatures come from the *current module's* type section.
+        type_idx = block_type.type_index.not_nil!
+        mod = @current_module || raise "Executor missing current module for block type index lookup"
+        func_type = mod.types[type_idx]
         results ? func_type.results.types.size : func_type.params.types.size
+      when .multi_value?
+        # Inline multi-value from text format parsing.
+        # Note: MultiValue only stores result types, not params.
+        if results
+          block_type.result_types.try(&.size) || 0
+        else
+          0
+        end
       else
         0
       end
@@ -944,14 +1247,17 @@ module Awsm::Runtime
     private def execute_if(instr : AST::IfInstruction) : Nil
       condition = @operand_stack.pop_i32
 
-      # Determine result arity
+      # Determine param and result arity from block type
+      param_arity = get_block_arity(instr.block_type, results: false)
       arity = get_block_arity(instr.block_type, results: true)
 
       # Push control frame
+      # The stack_height must be BELOW the params (they're consumed by the block).
+      # When branching, we unwind to stack_height and leave arity values on top.
       @control_stack.push(ControlFrame.new(
         kind: ControlFrame::Kind::If,
         arity: arity,
-        stack_height: @operand_stack.size,
+        stack_height: @operand_stack.size - param_arity,
         continuation: 0
       ))
 
@@ -1006,8 +1312,8 @@ module Awsm::Runtime
 
     # Execute branch table instruction
     private def execute_br_table(instr : AST::BrTableInstruction) : Nil
-      # Pop index
-      index = @operand_stack.pop_i32.to_u32
+      # Pop index (reinterpret i32 bits as u32; negative values are valid indices modulo 2^32)
+      index = @operand_stack.pop_i32.unsafe_as(UInt32)
 
       # Select label (default if index out of bounds)
       label = if index < instr.labels.size
@@ -1043,7 +1349,14 @@ module Awsm::Runtime
 
     # Execute call instruction
     private def execute_call(instr : AST::CallInstruction) : Nil
-      func = @store.function(instr.func_idx)
+      # Translate the module-local function index to a store function address.
+      func_addr = if (function_addrs = @function_addrs)
+                    raise Error::InvalidFunctionIndex.new(instr.func_idx) if instr.func_idx >= function_addrs.size
+                    function_addrs[instr.func_idx]
+                  else
+                    instr.func_idx
+                  end
+      func = @store.function(func_addr)
 
       # Pop arguments
       args = [] of Value
@@ -1055,10 +1368,15 @@ module Awsm::Runtime
       results = case func
                 when Store::WasmFunction
                   # For WASM functions, we need to execute them in a new frame
-                  # Save current state
+                  # Save current state - each function invocation has its own control stack,
+                  # locals, pc, and branch state per the WASM spec.
                   saved_locals = @locals
                   saved_pc = @pc
                   saved_branch = @branch_depth
+                  saved_control_stack = @control_stack
+
+                  # Create a fresh control stack for the nested call
+                  @control_stack = ControlStack.new
 
                   # Execute the function
                   function_results = execute_function(func, args)
@@ -1067,6 +1385,7 @@ module Awsm::Runtime
                   @locals = saved_locals
                   @pc = saved_pc
                   @branch_depth = saved_branch
+                  @control_stack = saved_control_stack
 
                   function_results
                 when Store::HostFunction
@@ -1082,15 +1401,35 @@ module Awsm::Runtime
 
     # Execute call_indirect instruction
     private def execute_call_indirect(instr : AST::CallIndirectInstruction) : Nil
-      # Get the expected function type
-      expected_type = @store.type(instr.type_idx)
+      # Get the expected function type.
+      #
+      # IMPORTANT: `call_indirect`'s `type_idx` is a type index in the *current module's*
+      # type section (not the Store's type space).
+      mod = @current_module || raise "Executor missing current module for call_indirect type index lookup"
+      expected_type = mod.types[instr.type_idx]
 
-      # Pop the table index from the stack
-      table_elem_idx = @operand_stack.pop_i32.to_u32
+      # Pop the table index from the stack (reinterpret i32 bits as u32)
+      table_elem_idx = @operand_stack.pop_i32.unsafe_as(UInt32)
 
-      # Get the function reference from the table
-      table = @store.table(instr.table_idx)
-      func_idx = table.get(table_elem_idx)
+      # Get the function reference from the table.
+      #
+      # IMPORTANT: `call_indirect`'s `table_idx` is a module-indexed table index.
+      # When multiple module instances share a Store (as in the conformance runner),
+      # we must resolve that module table index through the instance address space.
+      table_addr = if (table_addrs = @table_addrs)
+                     raise Error::InvalidTableIndex.new(instr.table_idx) if instr.table_idx >= table_addrs.size
+                     table_addrs[instr.table_idx]
+                   else
+                     instr.table_idx
+                   end
+
+      table = @store.table(table_addr)
+      func_idx = begin
+        table.get(table_elem_idx)
+      rescue Error::InvalidTableIndex
+        # Per spec, an out-of-bounds table element index for call_indirect traps with "undefined element".
+        raise Error::UninitializedElement.new(table_elem_idx)
+      end
 
       # Check if element is null (uninitialized)
       raise Error::UninitializedElement.new(table_elem_idx) if func_idx.nil?
@@ -1112,10 +1451,15 @@ module Awsm::Runtime
       # Invoke function (same as regular call)
       results = case func
                 when Store::WasmFunction
-                  # Save current state
+                  # Save current state - each function invocation has its own control stack,
+                  # locals, pc, and branch state per the WASM spec.
                   saved_locals = @locals
                   saved_pc = @pc
                   saved_branch = @branch_depth
+                  saved_control_stack = @control_stack
+
+                  # Create a fresh control stack for the nested call
+                  @control_stack = ControlStack.new
 
                   # Execute the function
                   function_results = execute_function(func, args)
@@ -1124,6 +1468,7 @@ module Awsm::Runtime
                   @locals = saved_locals
                   @pc = saved_pc
                   @branch_depth = saved_branch
+                  @control_stack = saved_control_stack
 
                   function_results
                 when Store::HostFunction
@@ -1138,100 +1483,373 @@ module Awsm::Runtime
 
     # Execute memory instruction
     private def execute_memory(instr : AST::MemoryInstruction) : Nil
-      memory = @store.memory(0_u32)
+      # Memory instructions address the module instance's memory index space, not the store's raw index 0.
+      #
+      # If multiple modules are instantiated into the same Store (as the upstream conformance runner does),
+      # then `@store.memory(0)` will incorrectly point at the *first* module's memory. This causes cross-module
+      # contamination and conformance failures (e.g. `address.wast`).
+      memory_addrs = @memory_addrs || raise Error::InvalidMemoryIndex.new(0_u32)
+      mem_idx = memory_addrs[0]
+      memory = @store.memory(mem_idx)
 
       case instr.opcode
       when .i32_load?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        # Effective address uses wrapping unsigned addition on i32 addresses.
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        # Wasm effective address arithmetic is modulo 2^32, but any wrap makes the access out-of-bounds
+        # relative to the actual linear memory size; it must trap instead of silently wrapping.
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i32.load base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         value = memory.read_i32(addr)
         @operand_stack.push(Value.i32(value))
       when .i32_load8_s?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i32.load8_s base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         value = memory.read_i32_8s(addr)
         @operand_stack.push(Value.i32(value))
       when .i32_load8_u?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i32.load8_u base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         value = memory.read_i32_8u(addr)
         @operand_stack.push(Value.i32(value))
       when .i32_load16_s?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 2_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i32.load16_s base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         value = memory.read_i32_16s(addr)
         @operand_stack.push(Value.i32(value))
       when .i32_load16_u?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 2_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i32.load16_u base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         value = memory.read_i32_16u(addr)
         @operand_stack.push(Value.i32(value))
       when .i32_store?
         value = @operand_stack.pop_i32
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i32.store base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         memory.write_i32(addr, value)
       when .i32_store8?
         value = @operand_stack.pop_i32
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i32.store8 base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         memory.write_i32_8(addr, value)
       when .i32_store16?
         value = @operand_stack.pop_i32
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 2_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i32.store16 base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         memory.write_i32_16(addr, value)
       when .i64_load?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 8_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i64.load base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         value = memory.read_i64(addr)
         @operand_stack.push(Value.i64(value))
       when .i64_load8_s?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i64.load8_s base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         value = memory.read_i64_8s(addr)
         @operand_stack.push(Value.i64(value))
       when .i64_load8_u?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i64.load8_u base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         value = memory.read_i64_8u(addr)
         @operand_stack.push(Value.i64(value))
       when .i64_load16_s?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 2_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i64.load16_s base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         value = memory.read_i64_16s(addr)
         @operand_stack.push(Value.i64(value))
       when .i64_load16_u?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 2_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i64.load16_u base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
         value = memory.read_i64_16u(addr)
         @operand_stack.push(Value.i64(value))
       when .i64_load32_s?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i64.load32_s base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
+
         value = memory.read_i64_32s(addr)
         @operand_stack.push(Value.i64(value))
       when .i64_load32_u?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i64.load32_u base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
+
         value = memory.read_i64_32u(addr)
         @operand_stack.push(Value.i64(value))
       when .i64_store?
         value = @operand_stack.pop_i64
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 8_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i64.store base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
+
         memory.write_i64(addr, value)
       when .i64_store8?
         value = @operand_stack.pop_i64
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i64.store8 base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
+
         memory.write_i64_8(addr, value)
       when .i64_store16?
         value = @operand_stack.pop_i64
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 2_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i64.store16 base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
+
         memory.write_i64_16(addr, value)
       when .i64_store32?
         value = @operand_stack.pop_i64
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP i64.store32 base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
+
         memory.write_i64_32(addr, value)
       when .f32_load?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP f32.load base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
+
         value = memory.read_f32(addr)
         @operand_stack.push(Value.f32(value))
       when .f32_store?
         value = @operand_stack.pop_f32
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP f32.store base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
+
         memory.write_f32(addr, value)
       when .f64_load?
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 8_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP f64.load base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
+
         value = memory.read_f64(addr)
         @operand_stack.push(Value.f64(value))
       when .f64_store?
         value = @operand_stack.pop_f64
-        addr = @operand_stack.pop_i32.to_u32 + instr.memarg.offset
+        base = @operand_stack.pop_i32
+        base_u32 = base.unsafe_as(UInt32)
+        offset_u32 = instr.memarg.offset
+        addr = base_u32 &+ offset_u32
+
+        if addr < base_u32
+          raise Error::MemoryAccessOutOfBounds.new(addr, 8_u32, memory.byte_size.to_u32)
+        end
+
+        if ENV["AWSM_DEBUG_MEMWRAP"]? == "1" && (base_u32 >= 0xFFFF_FF00_u32 || offset_u32 >= 0xFFFF_FF00_u32)
+          STDERR.puts "AWSM_DEBUG_MEMWRAP f64.store base_u32=#{base_u32} offset=#{offset_u32} addr=#{addr} mem_bytes=#{memory.byte_size}"
+        end
+
         memory.write_f64(addr, value)
       else
         raise "Unimplemented memory instruction: #{instr.opcode}"
@@ -1240,7 +1858,12 @@ module Awsm::Runtime
 
     # Execute memory.size and memory.grow
     def execute_memory_size_grow(instr : AST::MemorySizeGrowInstruction) : Nil
-      memory = @store.memory(instr.mem_idx)
+      # Resolve the module-local memory index to a store memory address.
+      # This is the same pattern used by execute_memory for load/store.
+      memory_addrs = @memory_addrs || raise Error::InvalidMemoryIndex.new(instr.mem_idx)
+      raise Error::InvalidMemoryIndex.new(instr.mem_idx) if instr.mem_idx >= memory_addrs.size
+      mem_addr = memory_addrs[instr.mem_idx]
+      memory = @store.memory(mem_addr)
 
       case instr.opcode
       when .memory_size?
@@ -1279,35 +1902,58 @@ module Awsm::Runtime
 
     # Execute ref.func - push a function reference
     private def execute_ref_func(instr : AST::RefFuncInstruction) : Nil
-      # Push a reference to the function at the given index
-      # The index should be validated during module instantiation
-      @operand_stack.push(Value.func_ref(instr.func_idx))
+      # Push a reference to the function at the given index.
+      # The instruction contains a module-local function index, but we need to
+      # convert it to a store function address for use with call_indirect.
+      func_addr = if (function_addrs = @function_addrs)
+                    raise Error::InvalidFunctionIndex.new(instr.func_idx) if instr.func_idx >= function_addrs.size
+                    function_addrs[instr.func_idx]
+                  else
+                    instr.func_idx
+                  end
+      @operand_stack.push(Value.func_ref(func_addr))
     end
 
     # Execute table instructions (table.get, table.set)
     private def execute_table(instr : AST::TableInstruction) : Nil
-      table = @store.table(instr.table_idx)
+      # Resolve table index through instance address space if available
+      table_addr = if (table_addrs = @table_addrs)
+                     raise Error::InvalidTableIndex.new(instr.table_idx) if instr.table_idx >= table_addrs.size
+                     table_addrs[instr.table_idx]
+                   else
+                     instr.table_idx
+                   end
+      table = @store.table(table_addr)
 
       case instr.opcode
       when .table_get?
-        # Pop index, get element, push funcref
-        index = @operand_stack.pop_i32.to_u32
+        # Pop index, get element, push reference
+        # Note: index is treated as unsigned per WASM spec
+        index = @operand_stack.pop_i32.unsafe_as(UInt32)
         elem = table.get(index)
-        @operand_stack.push(Value.func_ref(elem))
+
+        # Create the appropriate reference type based on table element type
+        if table.table_type.elem_type.func_ref?
+          @operand_stack.push(Value.func_ref(elem))
+        else
+          @operand_stack.push(Value.extern_ref(elem))
+        end
       when .table_set?
-        # Pop funcref value and index, set element
+        # Pop reference value and index, set element
         val = @operand_stack.pop
-        index = @operand_stack.pop_i32.to_u32
+        # Note: index is treated as unsigned per WASM spec
+        index = @operand_stack.pop_i32.unsafe_as(UInt32)
 
-        # Extract the function index from the reference
-        func_idx = case val.kind
-                   when .func_ref?
-                     val.as_func_ref
-                   else
-                     raise Error::TypeMismatch.new("funcref", val.kind.to_s)
-                   end
+        # Extract the reference index, checking type matches table element type
+        ref_idx = if table.table_type.elem_type.func_ref?
+                    raise Error::TypeMismatch.new("funcref", val.kind.to_s) unless val.kind.func_ref?
+                    val.as_func_ref
+                  else
+                    raise Error::TypeMismatch.new("externref", val.kind.to_s) unless val.kind.extern_ref?
+                    val.as_extern_ref
+                  end
 
-        table.set(index, func_idx)
+        table.set(index, ref_idx)
       else
         raise "Unknown table opcode: #{instr.opcode}"
       end
@@ -1318,36 +1964,50 @@ module Awsm::Runtime
       case instr.fc_opcode
       when .i32_trunc_sat_f32_s?
         val = @operand_stack.pop_f32
-        result = val.nan? ? 0 : val.trunc.clamp(Int32::MIN, Int32::MAX).to_i32
+        # Use explicit float bounds since Int32::MAX.to_f32 rounds up
+        truncated = val.nan? ? 0_f32 : val.trunc.clamp(-2147483648_f32, 2147483647_f32)
+        result = truncated >= 2147483648_f32 ? Int32::MAX : truncated.to_i32!
         @operand_stack.push(Value.i32(result))
       when .i32_trunc_sat_f32_u?
         val = @operand_stack.pop_f32
-        result = val.nan? || val < 0 ? 0_u32 : val.trunc.clamp(0, UInt32::MAX).to_u32
-        @operand_stack.push(Value.i32(result.to_i32))
+        # Use explicit float bounds; saturate to max if >= 2^32
+        truncated = val.nan? || val < 0 ? 0_f32 : val.trunc.clamp(0_f32, 4294967295_f32)
+        result = truncated >= 4294967296_f32 ? UInt32::MAX : truncated.to_u32!
+        @operand_stack.push(Value.i32(result.unsafe_as(Int32)))
       when .i32_trunc_sat_f64_s?
         val = @operand_stack.pop_f64
-        result = val.nan? ? 0 : val.trunc.clamp(Int32::MIN, Int32::MAX).to_i32
-        @operand_stack.push(Value.i32(result))
+        # f64 can represent Int32::MIN and MAX exactly
+        truncated = val.nan? ? 0_f64 : val.trunc.clamp(-2147483648_f64, 2147483647_f64)
+        @operand_stack.push(Value.i32(truncated.to_i32!))
       when .i32_trunc_sat_f64_u?
         val = @operand_stack.pop_f64
-        result = val.nan? || val < 0 ? 0_u32 : val.trunc.clamp(0, UInt32::MAX).to_u32
-        @operand_stack.push(Value.i32(result.to_i32))
+        # f64 can represent UInt32::MAX exactly
+        truncated = val.nan? || val < 0 ? 0_f64 : val.trunc.clamp(0_f64, 4294967295_f64)
+        @operand_stack.push(Value.i32(truncated.to_u32!.unsafe_as(Int32)))
       when .i64_trunc_sat_f32_s?
         val = @operand_stack.pop_f32
-        result = val.nan? ? 0_i64 : val.trunc.clamp(Int64::MIN, Int64::MAX).to_i64
+        # Convert to f64 for precise bounds checking; Int64::MAX can't be represented in f32
+        truncated = val.nan? ? 0_f64 : val.trunc.to_f64.clamp(-9223372036854775808_f64, 9223372036854775807_f64)
+        result = truncated >= 9223372036854775808_f64 ? Int64::MAX : truncated.to_i64!
         @operand_stack.push(Value.i64(result))
       when .i64_trunc_sat_f32_u?
         val = @operand_stack.pop_f32
-        result = val.nan? || val < 0 ? 0_u64 : val.trunc.clamp(0, UInt64::MAX).to_u64
-        @operand_stack.push(Value.i64(result.to_i64))
+        # Convert to f64 for precise bounds checking
+        truncated = val.nan? || val < 0 ? 0_f64 : val.trunc.to_f64
+        result = truncated >= 18446744073709551616_f64 ? UInt64::MAX : truncated.to_u64!
+        @operand_stack.push(Value.i64(result.unsafe_as(Int64)))
       when .i64_trunc_sat_f64_s?
         val = @operand_stack.pop_f64
-        result = val.nan? ? 0_i64 : val.trunc.clamp(Int64::MIN, Int64::MAX).to_i64
+        # Int64::MAX.to_f64 rounds up, so handle saturation explicitly
+        truncated = val.nan? ? 0_f64 : val.trunc.clamp(-9223372036854775808_f64, 9223372036854775807_f64)
+        result = truncated >= 9223372036854775808_f64 ? Int64::MAX : truncated.to_i64!
         @operand_stack.push(Value.i64(result))
       when .i64_trunc_sat_f64_u?
         val = @operand_stack.pop_f64
-        result = val.nan? || val < 0 ? 0_u64 : val.trunc.clamp(0, UInt64::MAX).to_u64
-        @operand_stack.push(Value.i64(result.to_i64))
+        # UInt64::MAX.to_f64 rounds up, so handle saturation explicitly
+        truncated = val.nan? || val < 0 ? 0_f64 : val.trunc
+        result = truncated >= 18446744073709551616_f64 ? UInt64::MAX : truncated.to_u64!
+        @operand_stack.push(Value.i64(result.unsafe_as(Int64)))
       else
         raise "Unimplemented FC opcode: #{instr.fc_opcode}"
       end
@@ -1436,7 +2096,14 @@ module Awsm::Runtime
       s = @operand_stack.pop_i32.to_u32
       d = @operand_stack.pop_i32.to_u32
 
-      table = @store.table(instr.table_idx)
+      # Resolve table index through instance address space if available
+      table_addr = if (table_addrs = @table_addrs)
+                     raise Error::InvalidTableIndex.new(instr.table_idx) if instr.table_idx >= table_addrs.size
+                     table_addrs[instr.table_idx]
+                   else
+                     instr.table_idx
+                   end
+      table = @store.table(table_addr)
       elem_segment = @store.elem_segment(instr.elem_idx)
 
       raise "Element segment has been dropped" if elem_segment.nil?
@@ -1463,8 +2130,21 @@ module Awsm::Runtime
       s = @operand_stack.pop_i32.to_u32
       d = @operand_stack.pop_i32.to_u32
 
-      src_table = @store.table(instr.src_table)
-      dest_table = @store.table(instr.dest_table)
+      # Resolve table indices through instance address space if available
+      src_addr = if (table_addrs = @table_addrs)
+                   raise Error::InvalidTableIndex.new(instr.src_table) if instr.src_table >= table_addrs.size
+                   table_addrs[instr.src_table]
+                 else
+                   instr.src_table
+                 end
+      dest_addr = if (table_addrs = @table_addrs)
+                    raise Error::InvalidTableIndex.new(instr.dest_table) if instr.dest_table >= table_addrs.size
+                    table_addrs[instr.dest_table]
+                  else
+                    instr.dest_table
+                  end
+      src_table = @store.table(src_addr)
+      dest_table = @store.table(dest_addr)
 
       # Check bounds
       if s + n > src_table.size || d + n > dest_table.size
@@ -1490,11 +2170,27 @@ module Awsm::Runtime
 
     # Execute table.grow instruction
     def execute_table_grow_instr(instr : AST::TableGrowInstruction) : Nil
-      delta = @operand_stack.pop_i32.to_u32
+      # The delta is an i32 but treated as unsigned per WASM spec
+      delta = @operand_stack.pop_i32.unsafe_as(UInt32)
       val = @operand_stack.pop
 
-      table = @store.table(instr.table_idx)
-      new_size = table.size + delta
+      # Resolve table index through instance address space if available
+      table_addr = if (table_addrs = @table_addrs)
+                     raise Error::InvalidTableIndex.new(instr.table_idx) if instr.table_idx >= table_addrs.size
+                     table_addrs[instr.table_idx]
+                   else
+                     instr.table_idx
+                   end
+      table = @store.table(table_addr)
+
+      # Use checked addition - if overflow, the grow fails
+      new_size = begin
+        table.size + delta
+      rescue OverflowError
+        # Overflow means the requested size is too large
+        @operand_stack.push(Value.i32(-1))
+        return
+      end
 
       # Check table size limit
       if max_elements = @limits.max_table_elements
@@ -1505,12 +2201,13 @@ module Awsm::Runtime
         end
       end
 
-      # Extract nullable func index from value
-      init_val = case val.kind
-                 when .func_ref?
+      # Extract nullable ref index from value, checking type matches table element type
+      init_val = if table.table_type.elem_type.func_ref?
+                   raise Error::TypeMismatch.new("funcref", val.kind.to_s) unless val.kind.func_ref?
                    val.as_func_ref
                  else
-                   raise Error::TypeMismatch.new("funcref", val.kind.to_s)
+                   raise Error::TypeMismatch.new("externref", val.kind.to_s) unless val.kind.extern_ref?
+                   val.as_extern_ref
                  end
 
       result = table.grow(delta, init_val)
@@ -1519,7 +2216,14 @@ module Awsm::Runtime
 
     # Execute table.size instruction
     def execute_table_size_instr(instr : AST::TableSizeInstruction) : Nil
-      table = @store.table(instr.table_idx)
+      # Resolve table index through instance address space if available
+      table_addr = if (table_addrs = @table_addrs)
+                     raise Error::InvalidTableIndex.new(instr.table_idx) if instr.table_idx >= table_addrs.size
+                     table_addrs[instr.table_idx]
+                   else
+                     instr.table_idx
+                   end
+      table = @store.table(table_addr)
       @operand_stack.push(Value.i32(table.size.to_i32))
     end
 
@@ -1529,14 +2233,22 @@ module Awsm::Runtime
       val = @operand_stack.pop
       i = @operand_stack.pop_i32.to_u32
 
-      table = @store.table(instr.table_idx)
+      # Resolve table index through instance address space if available
+      table_addr = if (table_addrs = @table_addrs)
+                     raise Error::InvalidTableIndex.new(instr.table_idx) if instr.table_idx >= table_addrs.size
+                     table_addrs[instr.table_idx]
+                   else
+                     instr.table_idx
+                   end
+      table = @store.table(table_addr)
 
-      # Extract nullable func index from value
-      fill_val = case val.kind
-                 when .func_ref?
+      # Extract nullable ref index from value, checking type matches table element type
+      fill_val = if table.table_type.elem_type.func_ref?
+                   raise Error::TypeMismatch.new("funcref", val.kind.to_s) unless val.kind.func_ref?
                    val.as_func_ref
                  else
-                   raise Error::TypeMismatch.new("funcref", val.kind.to_s)
+                   raise Error::TypeMismatch.new("externref", val.kind.to_s) unless val.kind.extern_ref?
+                   val.as_extern_ref
                  end
 
       # Check bounds

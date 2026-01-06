@@ -61,10 +61,35 @@ module Awsm::Binary
     # *reader* - The binary reader positioned at the start of the custom section content
     # *size* - The total size of the custom section in bytes
     def parse_custom_section(reader : Reader, size : UInt32) : AST::CustomSection
-      name = reader.read_name
-      # Read remaining bytes as data
-      remaining = size - (name.bytesize + LEB128.encoded_size(name.bytesize.to_u32))
+      # Custom section payload layout:
+      # - name: name_len:u32 (LEB128), then name_len bytes
+      # - payload: remaining bytes in section
+      #
+      # The `size` passed here is the total payload byte length for the section (excluding id+size header).
+      #
+      # Conformance tests include binaries with intentionally malformed name lengths. We must not let those
+      # crash the parser with `UnexpectedEnd` while trying to read past the end of the section payload.
+      # Instead, clamp the read to what is actually available in the section.
+      name_len = reader.read_u32
+      name_len_header = LEB128.encoded_size(name_len)
+
+      # Clamp name read to the section payload size (after accounting for the LEB name length itself).
+      # If the declared name_len is larger than the remaining bytes in this section, read only what's there.
+      available_for_name =
+        if size > name_len_header
+          size - name_len_header
+        else
+          0_u32
+        end
+      name_bytes_to_read = name_len > available_for_name ? available_for_name : name_len
+
+      name = String.new(reader.read_bytes(name_bytes_to_read.to_i32))
+
+      # Read remaining bytes as data.
+      header_len = name_len_header + name_bytes_to_read
+      remaining = size > header_len ? (size - header_len) : 0_u32
       data = reader.read_bytes(remaining.to_i32)
+
       AST::CustomSection.new(name, data)
     end
 

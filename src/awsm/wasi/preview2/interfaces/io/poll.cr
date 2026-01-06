@@ -18,9 +18,10 @@ module Awsm::WASI::Preview2::Interfaces::IO
 
     getter type : Type
     getter handle : UInt32
+    getter deadline_ns : UInt64?
     @ready : Bool
 
-    def initialize(@type : Type, @handle : UInt32)
+    def initialize(@type : Type, @handle : UInt32, @deadline_ns : UInt64? = nil)
       @ready = false
     end
 
@@ -38,8 +39,13 @@ module Awsm::WASI::Preview2::Interfaces::IO
         true
       when .clock?
         # Check if clock subscription has triggered
-        # TODO: Implement actual clock subscription checking
-        @ready
+        # First check if marked ready by background fiber
+        return true if @ready
+        # Also check deadline directly
+        if dl = @deadline_ns
+          return Time.monotonic.total_nanoseconds.to_u64 >= dl
+        end
+        false
       when .socket?
         # Check if socket has data or is ready for I/O
         # TODO: Implement actual socket polling
@@ -59,11 +65,35 @@ module Awsm::WASI::Preview2::Interfaces::IO
       @ready = false
     end
 
+    # Set the deadline (for clock pollables)
+    def set_deadline(ns : UInt64)
+      @deadline_ns = ns
+    end
+
     # Block until ready (with timeout)
     def block_until_ready(timeout_ns : UInt64? = nil) : Bool
-      # For now, implement a simple spin-wait with timeout
-      # TODO: Use proper fiber-aware blocking with Crystal's scheduler
+      # If already ready, return immediately
+      return true if ready?
 
+      # For clock pollables with a deadline, sleep until deadline
+      if @type.clock? && (dl = @deadline_ns)
+        now_ns = Time.monotonic.total_nanoseconds.to_u64
+        if now_ns < dl
+          sleep_ns = dl - now_ns
+          if timeout_ns && sleep_ns > timeout_ns
+            sleep(timeout_ns.nanoseconds)
+            return ready?
+          else
+            sleep(sleep_ns.nanoseconds)
+            @ready = true
+            return true
+          end
+        end
+        @ready = true
+        return true
+      end
+
+      # For non-clock pollables, use a simple wait with timeout
       if timeout_ns
         start_time = Time.monotonic
         loop do
@@ -72,14 +102,14 @@ module Awsm::WASI::Preview2::Interfaces::IO
           elapsed_ns = (Time.monotonic - start_time).total_nanoseconds.to_u64
           return false if elapsed_ns >= timeout_ns
 
-          # Yield to other fibers
-          Fiber.yield
+          # Sleep briefly instead of busy-waiting
+          sleep(1.millisecond)
         end
       else
-        # Wait indefinitely
+        # Wait indefinitely with brief sleeps
         loop do
           return true if ready?
-          Fiber.yield
+          sleep(1.millisecond)
         end
       end
     end
@@ -100,9 +130,32 @@ module Awsm::WASI::Preview2::Interfaces::IO
 
     return ready_indices unless ready_indices.empty?
 
-    # Block until at least one becomes ready
-    # For now, use a simple spin-wait
-    # TODO: Use proper event-driven polling with Crystal's scheduler
+    # Find the earliest clock deadline among pollables
+    earliest_deadline_ns : UInt64? = nil
+    pollables.each do |pollable|
+      if pollable.type.clock? && (dl = pollable.deadline_ns)
+        if earliest_deadline_ns.nil? || dl < earliest_deadline_ns.not_nil!
+          earliest_deadline_ns = dl
+        end
+      end
+    end
+
+    # If we have a clock deadline, sleep until then instead of spin-waiting
+    if earliest_deadline_ns
+      now_ns = Time.monotonic.total_nanoseconds.to_u64
+      if now_ns < earliest_deadline_ns.not_nil!
+        sleep_duration = (earliest_deadline_ns.not_nil! - now_ns).nanoseconds
+        sleep(sleep_duration)
+      end
+
+      # Check again after sleeping
+      pollables.each_with_index do |pollable, i|
+        ready_indices << i.to_u32 if pollable.ready?
+      end
+      return ready_indices unless ready_indices.empty?
+    end
+
+    # For non-clock pollables, use a brief sleep loop
     loop do
       pollables.each_with_index do |pollable, i|
         if pollable.ready?
@@ -112,8 +165,8 @@ module Awsm::WASI::Preview2::Interfaces::IO
 
       return ready_indices unless ready_indices.empty?
 
-      # Yield to other fibers to avoid busy-waiting
-      Fiber.yield
+      # Sleep briefly instead of busy-waiting
+      sleep(1.millisecond)
     end
   end
 
@@ -140,8 +193,40 @@ module Awsm::WASI::Preview2::Interfaces::IO
 
     return ready_indices unless ready_indices.empty?
 
-    # Block with timeout
+    # Find the earliest clock deadline among pollables
+    earliest_deadline_ns : UInt64? = nil
+    pollables.each do |pollable|
+      if pollable.type.clock? && (dl = pollable.deadline_ns)
+        if earliest_deadline_ns.nil? || dl < earliest_deadline_ns.not_nil!
+          earliest_deadline_ns = dl
+        end
+      end
+    end
+
     start_time = Time.monotonic
+
+    # If we have a clock deadline, sleep until min(deadline, timeout)
+    if earliest_deadline_ns
+      now_ns = Time.monotonic.total_nanoseconds.to_u64
+      remaining_timeout = timeout_ns - (now_ns - start_time.total_nanoseconds.to_u64)
+      if now_ns < earliest_deadline_ns.not_nil!
+        sleep_ns = earliest_deadline_ns.not_nil! - now_ns
+        sleep_ns = Math.min(sleep_ns, remaining_timeout)
+        sleep(sleep_ns.nanoseconds)
+      end
+
+      # Check again after sleeping
+      pollables.each_with_index do |pollable, i|
+        ready_indices << i.to_u32 if pollable.ready?
+      end
+      return ready_indices unless ready_indices.empty?
+
+      # Check timeout
+      elapsed_ns = (Time.monotonic - start_time).total_nanoseconds.to_u64
+      return [] of UInt32 if elapsed_ns >= timeout_ns
+    end
+
+    # For non-clock pollables or if deadline hasn't made anything ready
     loop do
       pollables.each_with_index do |pollable, i|
         if pollable.ready?
@@ -155,8 +240,10 @@ module Awsm::WASI::Preview2::Interfaces::IO
       elapsed_ns = (Time.monotonic - start_time).total_nanoseconds.to_u64
       return [] of UInt32 if elapsed_ns >= timeout_ns
 
-      # Yield to other fibers
-      Fiber.yield
+      # Sleep briefly instead of busy-waiting
+      remaining = timeout_ns - elapsed_ns
+      sleep_time = Math.min(remaining, 1_000_000_u64) # Max 1ms
+      sleep(sleep_time.nanoseconds)
     end
   end
 

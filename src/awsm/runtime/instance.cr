@@ -1,3 +1,5 @@
+require "logit"
+
 module Awsm::Runtime
   # Represents an instantiated WebAssembly module.
   #
@@ -34,10 +36,15 @@ module Awsm::Runtime
     # The parsed module AST
     getter module : AST::Module
 
-    @function_addrs : Array(UInt32)
-    @table_addrs : Array(UInt32)
-    @memory_addrs : Array(UInt32)
-    @global_addrs : Array(UInt32)
+    # Address arrays mapping module indices to store addresses
+    getter function_addrs : Array(UInt32)
+    getter table_addrs : Array(UInt32)
+    getter memory_addrs : Array(UInt32)
+    getter global_addrs : Array(UInt32)
+
+    # Execution limits for this instance
+    getter limits : ExecutionLimits
+
     @exports : Hash(String, Export)
 
     # Represents the kind of an export.
@@ -75,10 +82,12 @@ module Awsm::Runtime
     # - `store`: The store to add runtime instances to
     # - `module`: The parsed module AST
     # - `linker`: The linker providing import resolution
+    # - `limits`: Execution limits for this instance (default: ExecutionLimits.default)
     #
     # Raises `ImportError` if required imports are not found or have incorrect types.
     # Raises `ValidationError` if the module fails validation during instantiation.
-    def initialize(@store : Store, @module : AST::Module, linker : Linker)
+    def initialize(@store : Store, @module : AST::Module, linker : Linker,
+                   @limits : ExecutionLimits = ExecutionLimits.default)
       @function_addrs = [] of UInt32
       @table_addrs = [] of UInt32
       @memory_addrs = [] of UInt32
@@ -122,6 +131,7 @@ module Awsm::Runtime
       end
     end
 
+    @[Logit::Log]
     private def instantiate_imports(linker : Linker)
       @module.imports.each do |import|
         import_value = linker.get(import.module_name, import.name)
@@ -154,11 +164,24 @@ module Awsm::Runtime
       end
     end
 
+    @[Logit::Log]
     private def instantiate_functions
+      # Build a mapping of defined function indices to export names
+      # (function index in exports is the full index including imports)
+      import_count = @module.imports.count { |imp| imp.kind.function? }
+      func_names = {} of UInt32 => String
+      @module.exports.each do |exp|
+        if exp.kind.function? && exp.index >= import_count
+          local_idx = exp.index - import_count
+          func_names[local_idx.to_u32] = exp.name
+        end
+      end
+
       @module.functions.each_with_index do |func, idx|
         type_idx = @module.function_types[idx]
         func_type = @module.types[type_idx]
-        wasm_func = Store::WasmFunction.new(func_type, func)
+        name = func_names[idx.to_u32]?
+        wasm_func = Store::WasmFunction.new(func_type, func, name)
         @function_addrs << @store.add_function(wasm_func)
       end
     end
@@ -170,6 +193,7 @@ module Awsm::Runtime
       end
     end
 
+    @[Logit::Log]
     private def instantiate_memories
       @module.memories.each do |mem_type|
         memory = Memory.new(mem_type.limits)
@@ -179,6 +203,7 @@ module Awsm::Runtime
 
     private def instantiate_globals
       executor = Executor.new(@store)
+      executor.set_instance_addrs(memory_addrs: @memory_addrs, table_addrs: @table_addrs, function_addrs: @function_addrs, current_module: @module)
 
       @module.globals.each do |global|
         # Evaluate initializer expression
@@ -206,10 +231,12 @@ module Awsm::Runtime
       end
     end
 
+    @[Logit::Log]
     private def initialize_data
       # Initialize active data segments
       # Passive segments are stored for later use with memory.init instruction
       executor = Executor.new(@store)
+      executor.set_instance_addrs(memory_addrs: @memory_addrs, table_addrs: @table_addrs, function_addrs: @function_addrs, current_module: @module)
 
       @module.data.each do |data|
         next unless data.mode.active?
@@ -231,10 +258,12 @@ module Awsm::Runtime
       end
     end
 
+    @[Logit::Log]
     private def initialize_elements
       # Initialize active element segments
       # Passive and declarative segments are stored for later use
       executor = Executor.new(@store)
+      executor.set_instance_addrs(memory_addrs: @memory_addrs, table_addrs: @table_addrs, function_addrs: @function_addrs, current_module: @module)
 
       @module.elements.each do |elem|
         next unless elem.mode.active?
@@ -299,13 +328,20 @@ module Awsm::Runtime
     # result = instance.call("add", [Value.i32(2), Value.i32(3)])
     # puts result[0].as_i32 # => 5
     # ```
+    @[Logit::Log]
     def call(name : String, args : Array(Value)) : Array(Value)
       export = @exports[name]?
       raise KeyError.new("Export not found: #{name}") unless export
       raise "Export is not a function: #{name}" unless export.kind.function?
 
       func_idx = @function_addrs[export.index]
-      executor = Executor.new(@store)
+      executor = Executor.new(@store, @limits)
+      # Ensure the executor uses this instance's address spaces (especially memory 0)
+      # when multiple ModuleInstances share the same Store (as in the conformance runner).
+      #
+      # Also pass the current module so block type indices (multi-value blocks/ifs/loops)
+      # can resolve against this module's type section.
+      executor.set_instance_addrs(memory_addrs: @memory_addrs, table_addrs: @table_addrs, function_addrs: @function_addrs, current_module: @module)
       executor.call(func_idx, args)
     end
 
@@ -321,7 +357,8 @@ module Awsm::Runtime
     private def call_by_index(module_func_idx : UInt32, args : Array(Value)) : Array(Value)
       raise "Function index out of bounds" if module_func_idx >= @function_addrs.size
       store_func_idx = @function_addrs[module_func_idx]
-      executor = Executor.new(@store)
+      executor = Executor.new(@store, @limits)
+      executor.set_instance_addrs(memory_addrs: @memory_addrs, table_addrs: @table_addrs, function_addrs: @function_addrs, current_module: @module)
       executor.call(store_func_idx, args)
     end
 

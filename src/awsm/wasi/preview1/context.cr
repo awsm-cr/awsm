@@ -62,7 +62,8 @@ module Awsm::WASI::Preview1
     getter filesystem : ResourceTable(Filesystem::FileDescriptor)
     getter preopens : Array(Filesystem::PreopenedDirectory)
     getter vfs : VFS::FileSystem
-    getter vsock : VSock::Provider
+    getter tcp_network : VSock::TCP::Network
+    getter udp_network : VSock::UDP::Network
 
     # Legacy constructor for backward compatibility
     #
@@ -74,8 +75,9 @@ module Awsm::WASI::Preview1
     # - `env`: Environment variables (defaults to empty hash)
     # - `preopen_dirs`: Directories to make accessible (defaults to none)
     # - `vfs`: Virtual file system provider (defaults to local filesystem)
-    # - `vsock`: Socket provider (defaults to system sockets)
-    def initialize(args : Array(String)? = nil, env : Hash(String, String)? = nil, preopen_dirs : Array(String)? = nil, vfs : VFS::FileSystem? = nil, vsock : VSock::Provider? = nil)
+    # - `tcp_network`: TCP socket network (defaults to system sockets)
+    # - `udp_network`: UDP socket network (defaults to system sockets)
+    def initialize(args : Array(String)? = nil, env : Hash(String, String)? = nil, preopen_dirs : Array(String)? = nil, vfs : VFS::FileSystem? = nil, tcp_network : VSock::TCP::Network? = nil, udp_network : VSock::UDP::Network? = nil)
       # Build CLI component from legacy args
       @cli = CLI::Component.build
         .inherit_stdio
@@ -90,8 +92,9 @@ module Awsm::WASI::Preview1
       # Initialize VFS (default to local filesystem)
       @vfs = vfs || VFS.local
 
-      # Initialize VSock (default to system sockets)
-      @vsock = vsock || VSock.system
+      # Initialize socket networks (default to system sockets)
+      @tcp_network = tcp_network || VSock::TCP.system
+      @udp_network = udp_network || VSock::UDP.system
 
       @filesystem = ResourceTable(Filesystem::FileDescriptor).new
       @preopens = [] of Filesystem::PreopenedDirectory
@@ -105,14 +108,15 @@ module Awsm::WASI::Preview1
     end
 
     # Component-based constructor
-    protected def initialize(@cli : CLI::Component?, vfs : VFS::FileSystem? = nil, vsock : VSock::Provider? = nil)
+    protected def initialize(@cli : CLI::Component?, vfs : VFS::FileSystem? = nil, tcp_network : VSock::TCP::Network? = nil, udp_network : VSock::UDP::Network? = nil)
       build_internal_state if @cli
 
       # Initialize VFS (default to local filesystem)
       @vfs = vfs || VFS.local
 
-      # Initialize VSock (default to system sockets)
-      @vsock = vsock || VSock.system
+      # Initialize socket networks (default to system sockets)
+      @tcp_network = tcp_network || VSock::TCP.system
+      @udp_network = udp_network || VSock::UDP.system
 
       @filesystem = ResourceTable(Filesystem::FileDescriptor).new
       @preopens = [] of Filesystem::PreopenedDirectory
@@ -509,12 +513,14 @@ module Awsm::WASI::Preview1
     class Builder
       @cli : CLI::Component?
       @vfs : VFS::FileSystem?
-      @vsock : VSock::Provider?
+      @tcp_network : VSock::TCP::Network?
+      @udp_network : VSock::UDP::Network?
 
       def initialize
         @cli = nil
         @vfs = nil
-        @vsock = nil
+        @tcp_network = nil
+        @udp_network = nil
       end
 
       # Add pre-built CLI component
@@ -555,26 +561,41 @@ module Awsm::WASI::Preview1
         self
       end
 
-      # Set VSock provider (defaults to system sockets)
-      def vsock(provider : VSock::Provider) : self
-        @vsock = provider
+      # Set TCP network
+      def tcp(network : VSock::TCP::Network) : self
+        @tcp_network = network
+        self
+      end
+
+      # Set UDP network
+      def udp(network : VSock::UDP::Network) : self
+        @udp_network = network
         self
       end
 
       # Use system sockets (default)
-      def system_vsock : self
-        @vsock = VSock.system
+      def system_sockets : self
+        @tcp_network = VSock::TCP.system
+        @udp_network = VSock::UDP.system
         self
       end
 
       # Use in-memory sockets (isolated, safe for testing)
-      def memory_vsock : self
-        @vsock = VSock.memory
+      def memory_sockets : self
+        @tcp_network = VSock::TCP.memory
+        @udp_network = VSock::UDP.memory
+        self
+      end
+
+      # Use in-memory sockets with shared gateway
+      def memory_sockets(gateway : VSock::Memory::Gateway) : self
+        @tcp_network = VSock::TCP.memory(gateway)
+        @udp_network = VSock::UDP.memory(gateway)
         self
       end
 
       def build : Context
-        Context.new(cli: @cli, vfs: @vfs, vsock: @vsock)
+        Context.new(cli: @cli, vfs: @vfs, tcp_network: @tcp_network, udp_network: @udp_network)
       end
     end
   end

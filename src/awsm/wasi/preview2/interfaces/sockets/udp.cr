@@ -1,3 +1,4 @@
+require "vsock"
 require "./network"
 
 module Awsm::WASI::Preview2
@@ -7,17 +8,17 @@ module Awsm::WASI::Preview2
   module Udp
     # UDP socket resource
     class UdpSocket
-      @socket : VSock::UDPSocket
-      @provider : VSock::Provider
+      @socket : VSock::UDP::Socket
+      @network : VSock::UDP::Network
 
-      def initialize(@socket : VSock::UDPSocket, @provider : VSock::Provider)
+      def initialize(@socket : VSock::UDP::Socket, @network : VSock::UDP::Network)
       end
 
       # Send a datagram to a specific address
       def send(data : Bytes, remote_address : Network::IpSocketAddress) : Result(UInt64, Network::ErrorCode)
         begin
-          vsock_addr = Network.to_vsock_address(remote_address)
-          bytes_sent = @socket.send(data, vsock_addr)
+          addr = Network.to_socket_address(remote_address)
+          bytes_sent = @socket.send(data, to: addr)
           Result(UInt64, Network::ErrorCode).ok(bytes_sent.to_u64)
         rescue ex : IO::TimeoutError
           Result(UInt64, Network::ErrorCode).err(Network::ErrorCode::Timeout)
@@ -33,7 +34,7 @@ module Awsm::WASI::Preview2
         begin
           buffer = Bytes.new(max_bytes)
           bytes_read, sender = @socket.receive(buffer)
-          wasi_addr = Network.from_vsock_address(sender)
+          wasi_addr = Network.from_socket_address(sender)
           Result({Bytes, Network::IpSocketAddress}, Network::ErrorCode).ok({buffer[0, bytes_read], wasi_addr})
         rescue ex : IO::TimeoutError
           Result({Bytes, Network::IpSocketAddress}, Network::ErrorCode).err(Network::ErrorCode::Timeout)
@@ -46,8 +47,12 @@ module Awsm::WASI::Preview2
 
       # Get local address
       def local_address : Result(Network::IpSocketAddress, Network::ErrorCode)
-        addr = Network.from_vsock_address(@socket.local_address)
-        Result(Network::IpSocketAddress, Network::ErrorCode).ok(addr)
+        begin
+          addr = Network.from_socket_address(@socket.local_address)
+          Result(Network::IpSocketAddress, Network::ErrorCode).ok(addr)
+        rescue ex : ::Socket::Error
+          Result(Network::IpSocketAddress, Network::ErrorCode).err(Network::ErrorCode::InvalidArgument)
+        end
       end
 
       # Close the socket
@@ -57,21 +62,22 @@ module Awsm::WASI::Preview2
     end
 
     # Create a UDP socket
-    def self.create_udp_socket(provider : VSock::Provider) : UdpSocket
-      vsock_socket = provider.udp_socket
-      UdpSocket.new(vsock_socket, provider)
+    def self.create_udp_socket(network : VSock::UDP::Network) : UdpSocket
+      socket = network.socket.new
+      UdpSocket.new(socket, network)
     end
 
     # Create a UDP socket bound to a specific address
-    def self.create_bound_udp_socket(provider : VSock::Provider, local_address : Network::IpSocketAddress) : Result(UdpSocket, Network::ErrorCode)
+    def self.create_bound_udp_socket(network : VSock::UDP::Network, local_address : Network::IpSocketAddress) : Result(UdpSocket, Network::ErrorCode)
       begin
-        vsock_addr = Network.to_vsock_address(local_address)
-        vsock_socket = provider.udp_socket(vsock_addr.host, vsock_addr.port)
-        socket = UdpSocket.new(vsock_socket, provider)
-        Result(UdpSocket, Network::ErrorCode).ok(socket)
-      rescue ex : Socket::BindError
+        host = local_address.address[1]
+        port = local_address.port.to_i32
+        socket = network.socket.new
+        socket.bind(host, port)
+        Result(UdpSocket, Network::ErrorCode).ok(UdpSocket.new(socket, network))
+      rescue ex : ::Socket::BindError
         Result(UdpSocket, Network::ErrorCode).err(Network::ErrorCode::AddressInUse)
-      rescue ex : Socket::Error
+      rescue ex : ::Socket::Error
         Result(UdpSocket, Network::ErrorCode).err(Network::ErrorCode::Unknown)
       rescue ex
         Result(UdpSocket, Network::ErrorCode).err(Network::ErrorCode::Unknown)

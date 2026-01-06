@@ -1,5 +1,7 @@
+require "logit"
 require "../ast/module"
 require "../types"
+require "../errors"
 require "./lexer"
 
 module Awsm::Text
@@ -62,6 +64,7 @@ module Awsm::Text
   class Parser
     @lexer : Lexer
     @current_token : Token
+    @filename : String?
 
     # Name resolution tables
     @type_names : Hash(String, UInt32)
@@ -81,7 +84,7 @@ module Awsm::Text
     # lexer = Lexer.new("(module)")
     # parser = Parser.new(lexer)
     # ```
-    def initialize(@lexer : Lexer)
+    def initialize(@lexer : Lexer, @filename : String? = nil)
       @current_token = @lexer.next_token
       @type_names = {} of String => UInt32
       @func_names = {} of String => UInt32
@@ -106,11 +109,12 @@ module Awsm::Text
     # ```
     #
     # Raises an exception if the source is not a valid WAT module.
+    @[Logit::Log]
     def parse : AST::Module
       expect_lparen
       expect_keyword("module")
 
-      module_ast = AST::Module.new
+      module_ast = AST::Module.new(@filename)
 
       # Parse module items until we hit the closing paren
       until current_is_rparen?
@@ -524,6 +528,7 @@ module Awsm::Text
     end
 
     # Parse instruction
+    @[Logit::Log]
     private def parse_instruction : AST::Instruction
       if current_is_lparen?
         # Folded/nested instruction
@@ -829,23 +834,38 @@ module Awsm::Text
       offset = 0_u32
       align = 0_u32
 
-      # Check for offset=n
-      if current_is_keyword? && @current_token.value.starts_with?("offset=")
-        offset_str = @current_token.value[7..]
-        offset = offset_str.to_u32
-        advance
+      # memarg attributes may appear in any order and may be repeated.
+      # If repeated, the last occurrence wins (consistent with typical parsing behavior).
+      loop do
+        break unless current_is_keyword?
+
+        tok = @current_token.value
+        if tok.starts_with?("offset=")
+          offset_str = tok[7..]
+          offset = offset_str.to_u32
+          advance
+          next
+        end
+
+        if tok.starts_with?("align=")
+          align_str = tok[6..]
+          align_value = align_str.to_u32
+
+          # Convert alignment value (bytes) to log2 encoding used by the binary format.
+          # WebAssembly requires alignment to be a power of two; reject invalid values.
+          if align_value == 0_u32 || (align_value & (align_value - 1_u32)) != 0_u32
+            raise Error::ParseError.new("Invalid memarg align=#{align_value} (must be power-of-two)")
+          end
+
+          align = Math.log2(align_value).to_u32
+          advance
+          next
+        end
+
+        break
       end
 
-      # Check for align=n
-      if current_is_keyword? && @current_token.value.starts_with?("align=")
-        align_str = @current_token.value[6..]
-        align_value = align_str.to_u32
-        # Convert alignment value to log2
-        align = Math.log2(align_value).to_u32
-        advance
-      end
-
-      AST::MemArg.new(offset, align)
+      AST::MemArg.new(align, offset)
     end
 
     # Parse table type
@@ -989,14 +1009,18 @@ module Awsm::Text
     end
 
     # Parse 32-bit float
+    # Note: Accepts both float and integer tokens since hex numbers like 0x10
+    # may be lexed as integers when they lack a decimal point or exponent
     private def parse_f32 : Float32
-      value = expect_float
+      value = expect_float_or_integer
       parse_float_value(value).to_f32
     end
 
     # Parse 64-bit float
+    # Note: Accepts both float and integer tokens since hex numbers like 0x10
+    # may be lexed as integers when they lack a decimal point or exponent
     private def parse_f64 : Float64
-      value = expect_float
+      value = expect_float_or_integer
       parse_float_value(value).to_f64
     end
 
@@ -1012,7 +1036,7 @@ module Awsm::Text
       end
     end
 
-    # Parse float value
+    # Parse float value (handles decimal, hex, and integer inputs)
     private def parse_float_value(value : String) : Float64
       # Remove underscores
       value = value.gsub("_", "")
@@ -1025,15 +1049,72 @@ module Awsm::Text
       when "-inf"
         -Float64::INFINITY
       else
-        # Handle hex floats (0x...)
+        # Handle hex values (0x...)
         if value.starts_with?("0x") || value.starts_with?("-0x") || value.starts_with?("+0x")
-          # Crystal doesn't have built-in hex float parsing, so we'll use a simplified version
-          # For now, just return 0.0 - this would need proper implementation
-          0.0
-        else
+          parse_hex_float(value)
+        elsif value.includes?('.') || value.includes?('e') || value.includes?('E')
+          # Decimal float with decimal point or exponent
           value.to_f64
+        else
+          # Plain integer (decimal or hex was already handled above)
+          value.to_i64.to_f64
         end
       end
+    end
+
+    # Parse a hexadecimal floating point literal
+    # Format: [+-]?0x[hex_digits].[hex_digits]?p[+-]?[decimal_digits]
+    # Example: 0x1.5p+5 = 1.3125 * 2^5 = 42.0
+    private def parse_hex_float(value : String) : Float64
+      # Determine sign
+      sign = 1.0
+      if value.starts_with?("-")
+        sign = -1.0
+        value = value[1..]
+      elsif value.starts_with?("+")
+        value = value[1..]
+      end
+
+      # Remove 0x prefix
+      raise "Invalid hex float: missing 0x prefix" unless value.starts_with?("0x") || value.starts_with?("0X")
+      value = value[2..]
+
+      # Split into significand and exponent parts
+      p_pos = value.index('p') || value.index('P')
+      if p_pos
+        significand_part = value[0...p_pos]
+        exponent_part = value[(p_pos + 1)..]
+      else
+        significand_part = value
+        exponent_part = "0"
+      end
+
+      # Parse the significand (integer.fraction in hex)
+      significand = 0.0
+      if dot_pos = significand_part.index('.')
+        int_part = significand_part[0...dot_pos]
+        frac_part = significand_part[(dot_pos + 1)..]
+
+        # Parse integer part
+        significand = int_part.empty? ? 0.0 : int_part.to_i64(16).to_f64
+
+        # Parse fractional part (each hex digit is worth 1/16, 1/256, etc.)
+        frac_value = 0.0
+        frac_part.each_char_with_index do |c, i|
+          digit_value = c.to_i(16)
+          frac_value += digit_value.to_f64 / (16.0 ** (i + 1))
+        end
+        significand += frac_value
+      else
+        # No decimal point - just integer hex
+        significand = significand_part.to_i64(16).to_f64
+      end
+
+      # Parse the exponent (base 2, decimal digits)
+      exponent = exponent_part.to_i32
+
+      # Compute final value: sign * significand * 2^exponent
+      sign * significand * (2.0 ** exponent)
     end
 
     # Find or add type to module
@@ -1119,6 +1200,15 @@ module Awsm::Text
       value
     end
 
+    private def expect_float_or_integer : String
+      unless @current_token.type.float? || @current_token.type.integer?
+        raise "Expected float or integer, got #{@current_token.type} at #{@current_token.location}"
+      end
+      value = @current_token.value
+      advance
+      value
+    end
+
     private def expect_string : String
       raise "Expected string, got #{@current_token.type} at #{@current_token.location}" unless current_is_string?
       value = @current_token.value
@@ -1151,9 +1241,9 @@ module Awsm::Text
     # ```
     #
     # Raises an exception if the source is not valid WAT.
-    def self.parse(source : String) : AST::Module
+    def self.parse(source : String, filename : String? = nil) : AST::Module
       lexer = Lexer.new(source)
-      parser = new(lexer)
+      parser = new(lexer, filename)
       parser.parse
     end
   end

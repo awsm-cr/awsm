@@ -11,6 +11,8 @@ dependencies:
     path: ../vfs
   vsock:
     path: ../vsock
+  logit:
+    github: watzon/logit
 
 targets:
   awsm:

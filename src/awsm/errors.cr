@@ -280,6 +280,13 @@ module Awsm::Error
     end
   end
 
+  # Table access out of bounds
+  class TableAccessOutOfBounds < Trap
+    def initialize(index : UInt32, size : UInt32)
+      super("Out of bounds table access: index #{index}, table size #{size}")
+    end
+  end
+
   # ====================
   # Host/Import Errors
   # ====================

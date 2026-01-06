@@ -1,3 +1,5 @@
+require "json"
+
 # WebAssembly instruction definitions.
 #
 # This module contains the instruction set architecture for WebAssembly,
@@ -790,6 +792,8 @@ module Awsm::AST
     ValueType
     # Function type by index (multi-value)
     TypeIndex
+    # Inline multi-value result types (for text format parsing)
+    MultiValue
   end
 
   # Block type specification for control flow instructions.
@@ -815,23 +819,39 @@ module Awsm::AST
     getter value_type : Types::ValueType?
     # Type index (for multi-value results)
     getter type_index : UInt32?
+    # Result types (for inline multi-value from text format)
+    getter result_types : Array(Types::ValueType)?
 
     # Creates an empty block type (no results).
     def self.empty : BlockType
-      new(BlockTypeKind::Empty, nil, nil)
+      new(BlockTypeKind::Empty, nil, nil, nil)
     end
 
     # Creates a block type with a single value type result.
     def self.value(vt : Types::ValueType) : BlockType
-      new(BlockTypeKind::ValueType, vt, nil)
+      new(BlockTypeKind::ValueType, vt, nil, nil)
     end
 
     # Creates a block type referencing a function type by index.
     def self.type_idx(idx : UInt32) : BlockType
-      new(BlockTypeKind::TypeIndex, nil, idx)
+      new(BlockTypeKind::TypeIndex, nil, idx, nil)
     end
 
-    private def initialize(@kind, @value_type, @type_index)
+    # Creates a block type with inline multi-value results (text format).
+    def self.multi_value(types : Array(Types::ValueType)) : BlockType
+      new(BlockTypeKind::MultiValue, nil, nil, types)
+    end
+
+    private def initialize(@kind, @value_type, @type_index, @result_types)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "kind", @kind.to_s
+        json.field "value_type", @value_type.try(&.to_s) if @value_type
+        json.field "type_index", @type_index if @type_index
+        json.field "result_types", @result_types.try(&.map(&.to_s)) if @result_types
+      end
     end
   end
 
@@ -857,6 +877,13 @@ module Awsm::AST
     # - *offset* : Static offset in bytes
     def initialize(@align, @offset)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "align", @align
+        json.field "offset", @offset
+      end
+    end
   end
 
   # Base class for all WebAssembly instructions.
@@ -868,6 +895,12 @@ module Awsm::AST
     getter opcode : Opcode
 
     def initialize(@opcode)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+      end
     end
   end
 
@@ -908,6 +941,13 @@ module Awsm::AST
     def initialize(opcode : Opcode, @block_type, @body)
       super(opcode)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "block_type", @block_type
+      end
+    end
   end
 
   # Conditional control flow instruction.
@@ -936,6 +976,13 @@ module Awsm::AST
     def initialize(@block_type, @then_body, @else_body)
       super(Opcode::If)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "block_type", @block_type
+      end
+    end
   end
 
   # Branch instruction (br or br_if).
@@ -957,6 +1004,13 @@ module Awsm::AST
     # Creates a branch instruction.
     def initialize(opcode : Opcode, @label_idx)
       super(opcode)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "label_idx", @label_idx
+      end
     end
   end
 
@@ -980,6 +1034,14 @@ module Awsm::AST
     def initialize(@labels, @default_label)
       super(Opcode::BrTable)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "labels", @labels
+        json.field "default_label", @default_label
+      end
+    end
   end
 
   # Direct function call instruction.
@@ -997,6 +1059,13 @@ module Awsm::AST
     # Creates a call instruction.
     def initialize(@func_idx)
       super(Opcode::Call)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "func_idx", @func_idx
+      end
     end
   end
 
@@ -1019,6 +1088,14 @@ module Awsm::AST
     def initialize(@type_idx, @table_idx = 0_u32)
       super(Opcode::CallIndirect)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "type_idx", @type_idx
+        json.field "table_idx", @table_idx
+      end
+    end
   end
 
   # Typed select instruction.
@@ -1031,6 +1108,17 @@ module Awsm::AST
     # Creates a typed select instruction.
     def initialize(@types)
       super(Opcode::SelectTyped)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "types" do
+          json.array do
+            @types.each { |t| json.string(t.to_s) }
+          end
+        end
+      end
     end
   end
 
@@ -1051,6 +1139,13 @@ module Awsm::AST
     def initialize(opcode : Opcode, @index)
       super(opcode)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "index", @index
+      end
+    end
   end
 
   # Table access instruction.
@@ -1063,6 +1158,13 @@ module Awsm::AST
     # Creates a table instruction.
     def initialize(opcode : Opcode, @table_idx)
       super(opcode)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "table_idx", @table_idx
+      end
     end
   end
 
@@ -1085,6 +1187,13 @@ module Awsm::AST
     def initialize(opcode : Opcode, @memarg)
       super(opcode)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "memarg", @memarg
+      end
+    end
   end
 
   # Memory size or grow instruction.
@@ -1097,6 +1206,13 @@ module Awsm::AST
     # Creates a memory size or grow instruction.
     def initialize(opcode : Opcode, @mem_idx = 0_u32)
       super(opcode)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "mem_idx", @mem_idx
+      end
     end
   end
 
@@ -1115,6 +1231,13 @@ module Awsm::AST
     def initialize(@value)
       super(Opcode::I32Const)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "value", @value
+      end
+    end
   end
 
   # 64-bit integer constant instruction.
@@ -1127,6 +1250,13 @@ module Awsm::AST
     # Creates an i64.const instruction.
     def initialize(@value)
       super(Opcode::I64Const)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "value", @value
+      end
     end
   end
 
@@ -1141,6 +1271,13 @@ module Awsm::AST
     def initialize(@value)
       super(Opcode::F32Const)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "value", @value
+      end
+    end
   end
 
   # 64-bit floating point constant instruction.
@@ -1153,6 +1290,13 @@ module Awsm::AST
     # Creates an f64.const instruction.
     def initialize(@value)
       super(Opcode::F64Const)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "value", @value
+      end
     end
   end
 
@@ -1172,6 +1316,13 @@ module Awsm::AST
     def initialize(@ref_type)
       super(Opcode::RefNull)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "ref_type", @ref_type.to_s
+      end
+    end
   end
 
   # Function reference instruction.
@@ -1190,6 +1341,13 @@ module Awsm::AST
     def initialize(@func_idx)
       super(Opcode::RefFunc)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @opcode.to_name
+        json.field "func_idx", @func_idx
+      end
+    end
   end
 
   # Generic FC-prefixed instruction.
@@ -1204,6 +1362,12 @@ module Awsm::AST
     def initialize(@fc_opcode)
       # Use a placeholder base opcode - FC instructions don't have single-byte opcodes
       super(Opcode::Nop)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", @fc_opcode.to_name
+      end
     end
   end
 
@@ -1226,6 +1390,14 @@ module Awsm::AST
     def initialize(@data_idx, @mem_idx = 0_u32)
       super(Opcode::Nop)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", "memory.init"
+        json.field "data_idx", @data_idx
+        json.field "mem_idx", @mem_idx
+      end
+    end
   end
 
   # Data segment drop instruction (data.drop).
@@ -1238,6 +1410,13 @@ module Awsm::AST
     # Creates a data.drop instruction.
     def initialize(@data_idx)
       super(Opcode::Nop)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", "data.drop"
+        json.field "data_idx", @data_idx
+      end
     end
   end
 
@@ -1255,6 +1434,14 @@ module Awsm::AST
     def initialize(@dest_mem = 0_u32, @src_mem = 0_u32)
       super(Opcode::Nop)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", "memory.copy"
+        json.field "dest_mem", @dest_mem
+        json.field "src_mem", @src_mem
+      end
+    end
   end
 
   # Memory fill instruction (memory.fill).
@@ -1268,6 +1455,13 @@ module Awsm::AST
     # Creates a memory.fill instruction.
     def initialize(@mem_idx = 0_u32)
       super(Opcode::Nop)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", "memory.fill"
+        json.field "mem_idx", @mem_idx
+      end
     end
   end
 
@@ -1290,6 +1484,14 @@ module Awsm::AST
     def initialize(@elem_idx, @table_idx = 0_u32)
       super(Opcode::Nop)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", "table.init"
+        json.field "elem_idx", @elem_idx
+        json.field "table_idx", @table_idx
+      end
+    end
   end
 
   # Element segment drop instruction (elem.drop).
@@ -1302,6 +1504,13 @@ module Awsm::AST
     # Creates an elem.drop instruction.
     def initialize(@elem_idx)
       super(Opcode::Nop)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", "elem.drop"
+        json.field "elem_idx", @elem_idx
+      end
     end
   end
 
@@ -1319,6 +1528,14 @@ module Awsm::AST
     def initialize(@dest_table = 0_u32, @src_table = 0_u32)
       super(Opcode::Nop)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", "table.copy"
+        json.field "dest_table", @dest_table
+        json.field "src_table", @src_table
+      end
+    end
   end
 
   # Table grow instruction (table.grow).
@@ -1331,6 +1548,13 @@ module Awsm::AST
     # Creates a table.grow instruction.
     def initialize(@table_idx = 0_u32)
       super(Opcode::Nop)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", "table.grow"
+        json.field "table_idx", @table_idx
+      end
     end
   end
 
@@ -1345,6 +1569,13 @@ module Awsm::AST
     def initialize(@table_idx = 0_u32)
       super(Opcode::Nop)
     end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", "table.size"
+        json.field "table_idx", @table_idx
+      end
+    end
   end
 
   # Table fill instruction (table.fill).
@@ -1357,6 +1588,13 @@ module Awsm::AST
     # Creates a table.fill instruction.
     def initialize(@table_idx = 0_u32)
       super(Opcode::Nop)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "opcode", "table.fill"
+        json.field "table_idx", @table_idx
+      end
     end
   end
 

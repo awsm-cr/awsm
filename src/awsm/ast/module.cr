@@ -1,3 +1,4 @@
+require "json"
 require "./instruction"
 
 # WebAssembly Abstract Syntax Tree (AST) definitions.
@@ -162,6 +163,18 @@ module Awsm::AST
     # - *locals* : Additional local variables (beyond parameters)
     # - *body* : The function's instruction sequence
     def initialize(@type_idx, @locals, @body)
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "type_idx", @type_idx
+        json.field "locals" do
+          json.array do
+            @locals.each { |t| json.string(t.to_s) }
+          end
+        end
+        json.field "body_size", @body.size
+      end
     end
   end
 
@@ -379,6 +392,9 @@ module Awsm::AST
   # module_ast.exports << Export.new("answer", Types::ExternalKind::Function, 0)
   # ```
   class Module
+    # Source filename for this module (optional, for logging/debugging)
+    property filename : String?
+
     # Custom sections (can appear multiple times throughout the module)
     getter custom_sections : Array(CustomSection)
 
@@ -416,7 +432,7 @@ module Awsm::AST
     getter data : Array(Data)
 
     # Creates a new empty module.
-    def initialize
+    def initialize(@filename : String? = nil)
       @custom_sections = [] of CustomSection
       @types = [] of Types::FuncType
       @imports = [] of Import
@@ -429,6 +445,12 @@ module Awsm::AST
       @elements = [] of Element
       @functions = [] of Function
       @data = [] of Data
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "filename", @filename
+      end
     end
 
     # Returns the total number of functions (imported + locally defined).

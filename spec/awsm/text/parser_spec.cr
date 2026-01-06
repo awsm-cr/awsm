@@ -314,6 +314,88 @@ describe "Awsm::Text::Parser" do
       f64_ninf = func.body[3].as(Awsm::AST::F64ConstInstruction)
       f64_ninf.value.infinite?.should eq(-1) # Returns -1 for negative infinity
     end
+
+    it "parses hex float constants" do
+      # 0x1.5p+5 = 1.3125 * 2^5 = 42.0
+      # 0x1.fp+3 = (1 + 15/16) * 2^3 = 1.9375 * 8 = 15.5
+      # -0x1.0p+0 = -1.0
+      # 0x1.8p+1 = 1.5 * 2 = 3.0
+      wat = <<-WAT
+      (module
+        (func
+          f64.const 0x1.5p+5
+          f32.const 0x1.fp+3
+          f64.const -0x1.0p+0
+          f32.const 0x1.8p+1
+        )
+      )
+      WAT
+
+      mod = Awsm::Text::Parser.parse(wat)
+      func = mod.functions[0]
+
+      func.body.size.should eq(4)
+
+      # 0x1.5p+5 = 42.0
+      f64_hex1 = func.body[0].as(Awsm::AST::F64ConstInstruction)
+      f64_hex1.value.should be_close(42.0, 0.0001)
+
+      # 0x1.fp+3 = 15.5
+      f32_hex = func.body[1].as(Awsm::AST::F32ConstInstruction)
+      f32_hex.value.should be_close(15.5, 0.0001)
+
+      # -0x1.0p+0 = -1.0
+      f64_hex2 = func.body[2].as(Awsm::AST::F64ConstInstruction)
+      f64_hex2.value.should eq(-1.0)
+
+      # 0x1.8p+1 = 3.0
+      f32_hex2 = func.body[3].as(Awsm::AST::F32ConstInstruction)
+      f32_hex2.value.should eq(3.0)
+    end
+
+    it "parses hex float constants with negative exponents" do
+      # 0x1.0p-1 = 0.5
+      # 0x1.0p-2 = 0.25
+      wat = <<-WAT
+      (module
+        (func
+          f64.const 0x1.0p-1
+          f64.const 0x1.0p-2
+        )
+      )
+      WAT
+
+      mod = Awsm::Text::Parser.parse(wat)
+      func = mod.functions[0]
+
+      f64_1 = func.body[0].as(Awsm::AST::F64ConstInstruction)
+      f64_1.value.should eq(0.5)
+
+      f64_2 = func.body[1].as(Awsm::AST::F64ConstInstruction)
+      f64_2.value.should eq(0.25)
+    end
+
+    it "parses hex float constants without exponent" do
+      # 0x10 = 16.0
+      # 0x1.8 = 1.5
+      wat = <<-WAT
+      (module
+        (func
+          f64.const 0x10
+          f64.const 0x1.8
+        )
+      )
+      WAT
+
+      mod = Awsm::Text::Parser.parse(wat)
+      func = mod.functions[0]
+
+      f64_1 = func.body[0].as(Awsm::AST::F64ConstInstruction)
+      f64_1.value.should eq(16.0)
+
+      f64_2 = func.body[1].as(Awsm::AST::F64ConstInstruction)
+      f64_2.value.should eq(1.5)
+    end
   end
 
   describe "module components" do

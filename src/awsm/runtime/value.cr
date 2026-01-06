@@ -10,82 +10,74 @@ module Awsm::Runtime
       ExternRef
     end
 
+    alias Storage = Int32 | Int64 | Float32 | Float64 | UInt32
+
     getter kind : Kind
 
-    # Only one of these will be valid based on kind
-    @i32_val : Int32
-    @i64_val : Int64
-    @f32_val : Float32
-    @f64_val : Float64
-    @ref_val : UInt32 # used for both funcref and externref
+    # The underlying storage is interpreted according to `kind`.
+    @val : Storage
 
-    private def initialize(@kind : Kind, i32 : Int32 = 0, i64 : Int64 = 0_i64,
-                           f32 : Float32 = 0_f32, f64 : Float64 = 0_f64, ref : UInt32 = 0_u32)
-      @i32_val = i32
-      @i64_val = i64
-      @f32_val = f32
-      @f64_val = f64
-      @ref_val = ref
+    private def initialize(@kind : Kind, @val : Storage)
     end
 
     # Factory methods
     def self.i32(value : Int32) : Value
-      new(Kind::I32, i32: value)
+      new(Kind::I32, value)
     end
 
     def self.i64(value : Int64) : Value
-      new(Kind::I64, i64: value)
+      new(Kind::I64, value)
     end
 
     def self.f32(value : Float32) : Value
-      new(Kind::F32, f32: value)
+      new(Kind::F32, value)
     end
 
     def self.f64(value : Float64) : Value
-      new(Kind::F64, f64: value)
+      new(Kind::F64, value)
     end
 
     def self.func_ref(index : UInt32?) : Value
       # Use 1-based indexing internally: 0 = null, 1 = index 0, 2 = index 1, etc.
-      new(Kind::FuncRef, ref: index.nil? ? 0_u32 : index + 1)
+      new(Kind::FuncRef, index.nil? ? 0_u32 : index + 1)
     end
 
     def self.extern_ref(index : UInt32?) : Value
       # Use 1-based indexing internally: 0 = null, 1 = index 0, 2 = index 1, etc.
-      new(Kind::ExternRef, ref: index.nil? ? 0_u32 : index + 1)
+      new(Kind::ExternRef, index.nil? ? 0_u32 : index + 1)
     end
 
     # Accessors with type checking
     def as_i32 : Int32
       raise Error::TypeMismatch.new("i32", @kind.to_s) unless @kind.i32?
-      @i32_val
+      @val.as(Int32)
     end
 
     def as_i64 : Int64
       raise Error::TypeMismatch.new("i64", @kind.to_s) unless @kind.i64?
-      @i64_val
+      @val.as(Int64)
     end
 
     def as_f32 : Float32
       raise Error::TypeMismatch.new("f32", @kind.to_s) unless @kind.f32?
-      @f32_val
+      @val.as(Float32)
     end
 
     def as_f64 : Float64
       raise Error::TypeMismatch.new("f64", @kind.to_s) unless @kind.f64?
-      @f64_val
+      @val.as(Float64)
     end
 
     def as_func_ref : UInt32?
       raise Error::TypeMismatch.new("funcref", @kind.to_s) unless @kind.func_ref?
-      # Convert from 1-based internal representation: 0 = null, 1 = index 0, etc.
-      @ref_val == 0_u32 ? nil : @ref_val - 1
+      ref = @val.as(UInt32)
+      ref == 0_u32 ? nil : ref - 1
     end
 
     def as_extern_ref : UInt32?
       raise Error::TypeMismatch.new("externref", @kind.to_s) unless @kind.extern_ref?
-      # Convert from 1-based internal representation: 0 = null, 1 = index 0, etc.
-      @ref_val == 0_u32 ? nil : @ref_val - 1
+      ref = @val.as(UInt32)
+      ref == 0_u32 ? nil : ref - 1
     end
 
     # Type predicates
@@ -116,17 +108,47 @@ module Awsm::Runtime
     def to_s(io : IO) : Nil
       case @kind
       when .i32?
-        io << "i32(" << @i32_val << ")"
+        io << "i32(" << @val.as(Int32) << ")"
       when .i64?
-        io << "i64(" << @i64_val << ")"
+        io << "i64(" << @val.as(Int64) << ")"
       when .f32?
-        io << "f32(" << @f32_val << ")"
+        io << "f32(" << @val.as(Float32) << ")"
       when .f64?
-        io << "f64(" << @f64_val << ")"
+        io << "f64(" << @val.as(Float64) << ")"
       when .func_ref?
-        io << "funcref(" << @ref_val << ")"
+        io << "funcref(" << @val.as(UInt32) << ")"
       when .extern_ref?
-        io << "externref(" << @ref_val << ")"
+        io << "externref(" << @val.as(UInt32) << ")"
+      end
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "kind", @kind.to_s.downcase
+        json.field "value" do
+          case @kind
+          when .i32?
+            json.number @val.as(Int32)
+          when .i64?
+            json.number @val.as(Int64)
+          when .f32?
+            json.number @val.as(Float32)
+          when .f64?
+            json.number @val.as(Float64)
+          when .func_ref?
+            if ref = as_func_ref
+              json.number ref
+            else
+              json.null
+            end
+          when .extern_ref?
+            if ref = as_extern_ref
+              json.number ref
+            else
+              json.null
+            end
+          end
+        end
       end
     end
   end

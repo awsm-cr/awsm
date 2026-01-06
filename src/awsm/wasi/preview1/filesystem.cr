@@ -215,6 +215,85 @@ module Awsm::WASI::Preview1
         end
       end
 
+      # Read from file at specific offset without changing position
+      def pread(max_bytes : UInt64, offset : UInt64) : Result(Bytes, Errno)
+        return Result(Bytes, Errno).err(Errno::BadF) unless @io
+        return Result(Bytes, Errno).err(Errno::IsDir) if @descriptor_type.directory?
+
+        begin
+          io = @io.not_nil!
+          # Save current position
+          saved_pos = io.tell
+          # Seek to requested offset
+          io.seek(offset.to_i64, ::IO::Seek::Set)
+          # Read data
+          buffer = Bytes.new(max_bytes)
+          bytes_read = io.read(buffer)
+          # Restore position
+          io.seek(saved_pos, ::IO::Seek::Set)
+          Result(Bytes, Errno).ok(buffer[0, bytes_read])
+        rescue ex : ::IO::Error
+          Result(Bytes, Errno).err(Errno::Io)
+        rescue ex
+          Result(Bytes, Errno).err(Errno::Io)
+        end
+      end
+
+      # Write to file at specific offset without changing position
+      def pwrite(data : Bytes, offset : UInt64) : Result(UInt64, Errno)
+        return Result(UInt64, Errno).err(Errno::BadF) unless @io
+        return Result(UInt64, Errno).err(Errno::IsDir) if @descriptor_type.directory?
+
+        begin
+          io = @io.not_nil!
+          # Save current position
+          saved_pos = io.tell
+          # Seek to requested offset
+          io.seek(offset.to_i64, ::IO::Seek::Set)
+          # Write data
+          io.write(data)
+          # Restore position
+          io.seek(saved_pos, ::IO::Seek::Set)
+          Result(UInt64, Errno).ok(data.size.to_u64)
+        rescue ex : ::IO::Error
+          Result(UInt64, Errno).err(Errno::Io)
+        rescue ex
+          Result(UInt64, Errno).err(Errno::Io)
+        end
+      end
+
+      # Sync data to storage (fdatasync equivalent - just data)
+      def datasync : Result(Nil, Errno)
+        return Result(Nil, Errno).err(Errno::BadF) unless @io
+        return Result(Nil, Errno).err(Errno::IsDir) if @descriptor_type.directory?
+
+        begin
+          @io.not_nil!.flush
+          Result(Nil, Errno).ok(nil)
+        rescue ex : ::IO::Error
+          Result(Nil, Errno).err(Errno::Io)
+        rescue ex
+          Result(Nil, Errno).err(Errno::Io)
+        end
+      end
+
+      # Sync data and metadata to storage (fsync equivalent)
+      def sync : Result(Nil, Errno)
+        return Result(Nil, Errno).err(Errno::BadF) unless @io
+        return Result(Nil, Errno).err(Errno::IsDir) if @descriptor_type.directory?
+
+        begin
+          @io.not_nil!.flush
+          # Note: Crystal's IO#flush doesn't have fsync semantics for metadata
+          # but this is the best we can do without direct file descriptor access
+          Result(Nil, Errno).ok(nil)
+        rescue ex : ::IO::Error
+          Result(Nil, Errno).err(Errno::Io)
+        rescue ex
+          Result(Nil, Errno).err(Errno::Io)
+        end
+      end
+
       # Close the descriptor
       def close
         @io.try &.close

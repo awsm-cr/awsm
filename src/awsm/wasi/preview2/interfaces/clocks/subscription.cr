@@ -24,12 +24,10 @@ module Awsm::WASI::Preview2::Interfaces::Clocks
     end
 
     private def initialize(@trigger_time : Instant, handle : UInt32)
-      @pollable = IO::Pollable.new(IO::Pollable::Type::Clock, handle)
-
-      # Start a fiber to mark the pollable as ready when the time arrives
-      spawn do
-        wait_until_trigger
-      end
+      # Create a clock pollable with the deadline set
+      # This allows poll_list to sleep directly to the deadline
+      # instead of relying on a background fiber
+      @pollable = IO::Pollable.new(IO::Pollable::Type::Clock, handle, @trigger_time)
     end
 
     getter pollable : IO::Pollable
@@ -37,30 +35,6 @@ module Awsm::WASI::Preview2::Interfaces::Clocks
     # Check if the subscription has been triggered
     def triggered? : Bool
       MonotonicClock.now >= @trigger_time
-    end
-
-    private def wait_until_trigger
-      loop do
-        if triggered?
-          @pollable.mark_ready
-          break
-        end
-
-        # Calculate remaining time
-        current = MonotonicClock.now
-        if current >= @trigger_time
-          @pollable.mark_ready
-          break
-        end
-
-        # Sleep for a small interval to avoid busy-waiting
-        # TODO: Use proper timer-based scheduling
-        remaining_ns = @trigger_time - current
-        sleep_ms = Math.min(remaining_ns / 1_000_000, 10).to_i32
-        sleep(sleep_ms.milliseconds) if sleep_ms > 0
-
-        Fiber.yield
-      end
     end
   end
 end

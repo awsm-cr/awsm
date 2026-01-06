@@ -1,5 +1,7 @@
 require "option_parser"
 require "log"
+require "logit"
+require "logit/integrations/crystal_log_adapter"
 require "./component"
 require "./runtime/store"
 require "./runtime/linker"
@@ -24,19 +26,67 @@ module Awsm
     @command : String?
     @input_file : String?
     @output_file : String?
-    @verbose : Bool
+    @log_file : String?
+    @otlp_endpoint : String?
+    @verbosity : Int32
     @wasm_args : Array(String)
     @env_vars : Hash(String, String)
     @preopen_dirs : Array(String)
+    @output : IO
 
-    def initialize
+    def initialize(@output : IO = STDOUT)
       @command = nil
       @input_file = nil
       @output_file = nil
-      @verbose = false
+      @log_file = nil
+      @otlp_endpoint = nil
+      @verbosity = 0
       @wasm_args = [] of String
       @env_vars = {} of String => String
       @preopen_dirs = [] of String
+    end
+
+    def setup_logger
+      # Configure Logit for tracing and logging with console and OTLP backends
+      # Skip configuration if AWSM_LOG_SILENT is set (used in tests)
+      Logit.configure do |config|
+        # Map verbosity level: 0=Error, 1=Warn, 2=Info, 3=Debug, 4+=Trace
+        level = case @verbosity
+                when 0 then Logit::LogLevel::Error
+                when 1 then Logit::LogLevel::Warn
+                when 2 then Logit::LogLevel::Info
+                when 3 then Logit::LogLevel::Debug
+                else        Logit::LogLevel::Trace
+                end
+
+        # Console output for debugging (respects verbosity level)
+        config.console(level)
+
+        # JSON log file output (always TRACE level for complete audit trail)
+        if log_path = @log_file
+          config.add_backend(Logit::Backend::File.new(
+            path: log_path,
+            name: "log",
+            level: Logit::LogLevel::Trace,
+            formatter: Logit::Formatter::JSON.new
+          ))
+        end
+
+        # OTLP endpoint for distributed tracing (local collector)
+        # Priority: --otlp flag > OTLP_ENDPOINT env var > default
+        if otlp_endpoint = @otlp_endpoint || ENV["OTLP_ENDPOINT"]?
+          config.otlp(
+            otlp_endpoint,
+            resource_attributes: {
+              "service.name"    => "awsm",
+              "service.version" => VERSION,
+            }
+          )
+        end
+      end
+
+      # Install CrystalLogAdapter to route Crystal's Log through Logit
+      Logit::Integrations::CrystalLogAdapter.install
     end
 
     # Run the CLI
@@ -110,8 +160,16 @@ module Awsm
           @preopen_dirs << path
         end
 
-        opts.on("-v", "--verbose", "Verbose output") do
-          @verbose = true
+        opts.on("-v", "--verbose", "Increase verbosity (can be repeated: -v=warn, -vv=info, -vvv=debug, -vvvv=trace)") do
+          @verbosity += 1
+        end
+
+        opts.on("-l FILE", "--log-file=FILE", "Write JSON logs to file (TRACE level)") do |file|
+          @log_file = file
+        end
+
+        opts.on("--otlp=URL", "OTLP endpoint for logs and traces") do |url|
+          @otlp_endpoint = url
         end
 
         opts.on("-h", "--help", "Show this help") do
@@ -146,7 +204,7 @@ module Awsm
 
     # Print help message
     private def print_help
-      Log.info { <<-HELP
+      @output.puts <<-HELP
       AWSM - WebAssembly Component Model Tools
 
       Commands:
@@ -167,9 +225,18 @@ module Awsm
         -o, --output FILE   Output file path (optional)
             --env KEY=VALUE Set environment variable (run command)
             --dir PATH      Preopen directory (run command)
-        -v, --verbose       Verbose output
+        -v, --verbose       Increase verbosity (repeat for more: -vvvv=trace)
+        -l, --log-file FILE Write JSON logs to file (TRACE level)
+            --otlp URL      OTLP endpoint for logs and traces
         -h, --help          Show this help message
             --version       Show version information
+
+      Verbosity Levels:
+        (none)              Error only (default)
+        -v                  Warn
+        -vv                 Info
+        -vvv                Debug
+        -vvvv               Trace (all messages)
 
       Examples:
         awsm run -i program.wasm arg1 arg2
@@ -184,7 +251,6 @@ module Awsm
         awsm inspect -i component.wasm
 
       HELP
- }
     end
 
     # Parse a WIT file
@@ -407,7 +473,7 @@ module Awsm
       # Read and parse
       original_bytes = File.read(input_file).to_slice
       Log.debug { "  Parsing binary..." }
-      module_ast = Binary::Parser.parse(original_bytes)
+      module_ast = Binary::Parser.parse(original_bytes, input_file)
 
       # Re-encode
       Log.debug { "  Re-encoding..." }
@@ -448,7 +514,7 @@ module Awsm
       # Read and parse binary
       bytes = File.read(input_file).to_slice
       Log.debug { "  Parsing binary..." }
-      module_ast = Binary::Parser.parse(bytes)
+      module_ast = Binary::Parser.parse(bytes, input_file)
 
       # Print to WAT
       Log.debug { "  Generating WAT..." }
@@ -480,7 +546,7 @@ module Awsm
       # Read and parse WAT
       wat_text = File.read(input_file)
       Log.debug { "  Parsing WAT..." }
-      module_ast = Text::Parser.parse(wat_text)
+      module_ast = Text::Parser.parse(wat_text, input_file)
 
       # Encode to binary
       Log.debug { "  Encoding binary..." }
@@ -596,7 +662,7 @@ module Awsm
 
       # Parse and execute core module
       begin
-        ast_module = Binary::Parser.parse(bytes)
+        ast_module = Binary::Parser.parse(bytes, @input_file)
 
         Log.debug { "Parsed core WASM module" }
 
@@ -686,7 +752,7 @@ module Awsm
         Log.debug { "Extracted core module (#{core_module_bytes.size} bytes)" }
 
         # Parse the core module
-        mod = Binary::Parser.parse(core_module_bytes)
+        mod = Binary::Parser.parse(core_module_bytes, @input_file)
         Log.debug { "Parsed core module" }
 
         # Create a store and linker
@@ -1077,6 +1143,139 @@ module Awsm
         [Runtime::Value.i32(0)] # Success
       end
 
+      # fd_pread: Read from file descriptor at offset (i32, i32, i32, i64, i32) -> i32
+      # Like fd_read but with an explicit offset that doesn't change position
+      fd_pread_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I64, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_pread", fd_pread_type) do |args|
+        fd = args[0].as_i32.to_u32
+        iovs_ptr = args[1].as_i32
+        iovs_len = args[2].as_i32
+        offset = args[3].as_i64.to_u64
+        nread_ptr = args[4].as_i32
+
+        memory = store.memory(0_u32)
+        total_read = 0_u32
+        error_code = nil
+        current_offset = offset
+
+        # Get file descriptor
+        fd_obj = wasi.filesystem.get(fd)
+        unless fd_obj
+          nread_bytes = Bytes.new(4)
+          IO::ByteFormat::LittleEndian.encode(0_u32, nread_bytes)
+          memory.write(nread_ptr.to_u32, nread_bytes)
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        # Read each iovec
+        iovs_len.times do |i|
+          iov_offset = iovs_ptr + (i * 8)
+
+          # Read buf_ptr
+          buf_ptr_bytes = Bytes.new(4)
+          memory.read(iov_offset.to_u32, buf_ptr_bytes)
+          buf_ptr = IO::ByteFormat::LittleEndian.decode(UInt32, buf_ptr_bytes)
+
+          # Read buf_len
+          buf_len_bytes = Bytes.new(4)
+          memory.read((iov_offset + 4).to_u32, buf_len_bytes)
+          buf_len = IO::ByteFormat::LittleEndian.decode(UInt32, buf_len_bytes)
+
+          # Read from file descriptor at position
+          result = fd_obj.pread(buf_len.to_u64, current_offset)
+          if result.err?
+            error_code = result.unwrap_err.value.to_i32
+            break
+          end
+
+          data = result.unwrap
+          memory.write(buf_ptr, data)
+          total_read += data.size.to_u32
+          current_offset += data.size.to_u64
+        end
+
+        # Return error if one occurred
+        next [Runtime::Value.i32(error_code)] if error_code
+
+        # Write total bytes read
+        nread_bytes = Bytes.new(4)
+        IO::ByteFormat::LittleEndian.encode(total_read, nread_bytes)
+        memory.write(nread_ptr.to_u32, nread_bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # fd_pwrite: Write to file descriptor at offset (i32, i32, i32, i64, i32) -> i32
+      # Like fd_write but with an explicit offset that doesn't change position
+      fd_pwrite_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I64, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_pwrite", fd_pwrite_type) do |args|
+        fd = args[0].as_i32.to_u32
+        iovs_ptr = args[1].as_i32
+        iovs_len = args[2].as_i32
+        offset = args[3].as_i64.to_u64
+        nwritten_ptr = args[4].as_i32
+
+        memory = store.memory(0_u32)
+        total_written = 0_u32
+        error_code = nil
+        current_offset = offset
+
+        # Get file descriptor
+        fd_obj = wasi.filesystem.get(fd)
+        unless fd_obj
+          nwritten_bytes = Bytes.new(4)
+          IO::ByteFormat::LittleEndian.encode(0_u32, nwritten_bytes)
+          memory.write(nwritten_ptr.to_u32, nwritten_bytes)
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        # Write each iovec
+        iovs_len.times do |i|
+          iov_offset = iovs_ptr + (i * 8)
+
+          # Read buf_ptr
+          buf_ptr_bytes = Bytes.new(4)
+          memory.read(iov_offset.to_u32, buf_ptr_bytes)
+          buf_ptr = IO::ByteFormat::LittleEndian.decode(UInt32, buf_ptr_bytes)
+
+          # Read buf_len
+          buf_len_bytes = Bytes.new(4)
+          memory.read((iov_offset + 4).to_u32, buf_len_bytes)
+          buf_len = IO::ByteFormat::LittleEndian.decode(UInt32, buf_len_bytes)
+
+          # Read data from memory
+          data = Bytes.new(buf_len)
+          memory.read(buf_ptr, data)
+
+          # Write to file descriptor at position
+          result = fd_obj.pwrite(data, current_offset)
+          if result.err?
+            error_code = result.unwrap_err.value.to_i32
+            break
+          end
+
+          bytes_written = result.unwrap
+          total_written += bytes_written.to_u32
+          current_offset += bytes_written
+        end
+
+        # Return error if one occurred
+        next [Runtime::Value.i32(error_code)] if error_code
+
+        # Write total bytes written
+        nwritten_bytes = Bytes.new(4)
+        IO::ByteFormat::LittleEndian.encode(total_written, nwritten_bytes)
+        memory.write(nwritten_ptr.to_u32, nwritten_bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
       # fd_seek: Reposition file offset (i32, i64, i32, i32) -> i32
       fd_seek_type = Types::FuncType.new(
         params: [Types::ValueType::I32, Types::ValueType::I64, Types::ValueType::I32, Types::ValueType::I32],
@@ -1133,6 +1332,26 @@ module Awsm
         memory.write(offset_ptr.to_u32, offset_bytes)
 
         [Runtime::Value.i32(0)] # Success
+      end
+
+      # fd_sync: Sync file data and metadata to storage (i32) -> i32
+      linker.define_func_i32_i32("wasi_snapshot_preview1", "fd_sync") do |fd|
+        fd_obj = wasi.filesystem.get(fd.to_u32)
+        unless fd_obj
+          next WASI::Errno::BadF.value.to_i32
+        end
+        result = fd_obj.sync
+        result.ok? ? 0 : result.unwrap_err.value.to_i32
+      end
+
+      # fd_datasync: Sync file data to storage (i32) -> i32
+      linker.define_func_i32_i32("wasi_snapshot_preview1", "fd_datasync") do |fd|
+        fd_obj = wasi.filesystem.get(fd.to_u32)
+        unless fd_obj
+          next WASI::Errno::BadF.value.to_i32
+        end
+        result = fd_obj.datasync
+        result.ok? ? 0 : result.unwrap_err.value.to_i32
       end
 
       # fd_filestat_get: Get file stats (i32, i32) -> i32
@@ -1197,6 +1416,64 @@ module Awsm
         [Runtime::Value.i32(0)] # Success
       end
 
+      # fd_filestat_set_size: Set file size (i32, i64) -> i32
+      fd_filestat_set_size_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I64],
+        results: [Types::ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_filestat_set_size", fd_filestat_set_size_type) do |args|
+        fd = args[0].as_i32.to_u32
+        size = args[1].as_i64.to_u64
+
+        fd_obj = wasi.filesystem.get(fd)
+        unless fd_obj
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        unless fd_obj.io
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        # Crystal doesn't have direct truncate API
+        # We need to use File.open with truncate mode for size=0
+        # For arbitrary sizes, we'd need platform-specific calls
+        begin
+          if size == 0
+            # Truncate to zero by opening with truncate
+            File.open(fd_obj.path, "w") { }
+            [Runtime::Value.i32(0)]
+          else
+            # For non-zero sizes, return ENOSYS as we can't easily implement this
+            # A proper implementation would use ftruncate system call
+            [Runtime::Value.i32(WASI::Errno::NoSys.value.to_i32)]
+          end
+        rescue
+          [Runtime::Value.i32(WASI::Errno::Io.value.to_i32)]
+        end
+      end
+
+      # fd_filestat_set_times: Set file times (i32, i64, i64, i32) -> i32
+      fd_filestat_set_times_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I64, Types::ValueType::I64, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_filestat_set_times", fd_filestat_set_times_type) do |args|
+        fd = args[0].as_i32.to_u32
+        atim = args[1].as_i64.to_u64
+        mtim = args[2].as_i64.to_u64
+        fst_flags = args[3].as_i32.to_u16
+
+        fd_obj = wasi.filesystem.get(fd)
+        unless fd_obj
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        # Crystal doesn't have a direct way to set file times
+        # For now, return success without actually setting times
+        # A proper implementation would use system calls
+        [Runtime::Value.i32(0)]
+      end
+
       # fd_fdstat_get: Get file descriptor stats (i32, i32) -> i32
       fd_fdstat_get_type = Types::FuncType.new(
         params: [Types::ValueType::I32, Types::ValueType::I32],
@@ -1240,6 +1517,208 @@ module Awsm
         # fs_rights_inheriting (u64)
         IO::ByteFormat::LittleEndian.encode(UInt64::MAX, rights_bytes)
         memory.write(offset, rights_bytes)
+
+        [Runtime::Value.i32(0)] # Success
+      end
+
+      # fd_fdstat_set_flags: Set file descriptor flags (i32, i32) -> i32
+      fd_fdstat_set_flags_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_fdstat_set_flags", fd_fdstat_set_flags_type) do |args|
+        fd = args[0].as_i32.to_u32
+        flags = args[1].as_i32.to_u16
+
+        fd_obj = wasi.filesystem.get(fd)
+        unless fd_obj
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        # Setting flags is complex and often not fully supported
+        # Return success for now as a best-effort stub
+        [Runtime::Value.i32(0)]
+      end
+
+      # fd_fdstat_set_rights: Set file descriptor rights (i32, i64, i64) -> i32
+      fd_fdstat_set_rights_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I64, Types::ValueType::I64],
+        results: [Types::ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_fdstat_set_rights", fd_fdstat_set_rights_type) do |args|
+        fd = args[0].as_i32.to_u32
+        rights_base = args[1].as_i64.to_u64
+        rights_inheriting = args[2].as_i64.to_u64
+
+        fd_obj = wasi.filesystem.get(fd)
+        unless fd_obj
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        # Rights management is not implemented - return success as best-effort stub
+        [Runtime::Value.i32(0)]
+      end
+
+      # fd_renumber: Renumber a file descriptor (i32, i32) -> i32
+      fd_renumber_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_renumber", fd_renumber_type) do |args|
+        from_fd = args[0].as_i32.to_u32
+        to_fd = args[1].as_i32.to_u32
+
+        # Renumbering file descriptors is complex with our current architecture
+        # Return ENOSYS for now
+        [Runtime::Value.i32(WASI::Errno::NoSys.value.to_i32)]
+      end
+
+      # fd_allocate: Preallocate space in a file (i32, i64, i64) -> i32
+      fd_allocate_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I64, Types::ValueType::I64],
+        results: [Types::ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_allocate", fd_allocate_type) do |args|
+        fd = args[0].as_i32.to_u32
+        offset = args[1].as_i64.to_u64
+        len = args[2].as_i64.to_u64
+
+        fd_obj = wasi.filesystem.get(fd)
+        unless fd_obj
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        # fd_allocate (posix_fallocate) is not available in Crystal
+        # Return success - the space will be allocated on write
+        [Runtime::Value.i32(0)]
+      end
+
+      # fd_advise: Provide file advisory information (i32, i64, i64, i32) -> i32
+      fd_advise_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I64, Types::ValueType::I64, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_advise", fd_advise_type) do |args|
+        fd = args[0].as_i32.to_u32
+        offset = args[1].as_i64.to_u64
+        len = args[2].as_i64.to_u64
+        advice = args[3].as_i32
+
+        fd_obj = wasi.filesystem.get(fd)
+        unless fd_obj
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        # fd_advise (posix_fadvise) is advisory only - return success
+        [Runtime::Value.i32(0)]
+      end
+
+      # fd_readdir: Read directory entries (i32, i32, i32, i64, i32) -> i32
+      # Params:
+      #   fd: directory file descriptor
+      #   buf: pointer to buffer for dirent entries
+      #   buf_len: size of buffer in bytes
+      #   cookie: offset to start reading from (use 0 for start, or d_next from previous call)
+      #   bufused_ptr: pointer to write number of bytes used
+      # Returns: errno
+      #
+      # Dirent structure (variable length):
+      #   d_next: u64 (8 bytes) - offset of next entry
+      #   d_ino: u64 (8 bytes) - inode number (always 0 for us)
+      #   d_namlen: u32 (4 bytes) - length of name
+      #   d_type: u8 (1 byte) - file type
+      #   d_name: variable - file name (NOT null terminated)
+      fd_readdir_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I64, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "fd_readdir", fd_readdir_type) do |args|
+        fd = args[0].as_i32.to_u32
+        buf_ptr = args[1].as_i32.to_u32
+        buf_len = args[2].as_i32.to_u32
+        cookie = args[3].as_i64.to_u64
+        bufused_ptr = args[4].as_i32.to_u32
+
+        memory = store.memory(0_u32)
+
+        # Get file descriptor and verify it's a directory
+        fd_obj = wasi.filesystem.get(fd)
+        unless fd_obj
+          # Write 0 to bufused
+          bufused_bytes = Bytes.new(4)
+          IO::ByteFormat::LittleEndian.encode(0_u32, bufused_bytes)
+          memory.write(bufused_ptr, bufused_bytes)
+          next [Runtime::Value.i32(WASI::Errno::BadF.value.to_i32)]
+        end
+
+        unless fd_obj.descriptor_type.directory?
+          bufused_bytes = Bytes.new(4)
+          IO::ByteFormat::LittleEndian.encode(0_u32, bufused_bytes)
+          memory.write(bufused_ptr, bufused_bytes)
+          next [Runtime::Value.i32(WASI::Errno::NotDir.value.to_i32)]
+        end
+
+        # Read directory entries
+        result = fd_obj.read_dir
+        unless result.ok?
+          bufused_bytes = Bytes.new(4)
+          IO::ByteFormat::LittleEndian.encode(0_u32, bufused_bytes)
+          memory.write(bufused_ptr, bufused_bytes)
+          next [Runtime::Value.i32(result.unwrap_err.value.to_i32)]
+        end
+
+        entries = result.unwrap
+
+        # Write entries to buffer, starting from cookie position
+        bytes_written = 0_u32
+        current_offset = buf_ptr
+        entry_index = cookie.to_i32 # cookie represents entry index
+
+        while entry_index < entries.size && bytes_written < buf_len
+          entry = entries[entry_index]
+          name_bytes = entry.name.to_slice
+
+          # Dirent size: 8 (d_next) + 8 (d_ino) + 4 (d_namlen) + 1 (d_type) + name_len = 21 + name_len
+          # But we need padding for alignment - the fixed part is 24 bytes (8+8+4+1+3 padding before name)
+          dirent_size = 24_u32 + name_bytes.size.to_u32
+
+          # Check if this entry fits in remaining buffer
+          break if bytes_written + dirent_size > buf_len
+
+          # Write d_next (u64) - index of next entry
+          next_entry_bytes = Bytes.new(8)
+          IO::ByteFormat::LittleEndian.encode((entry_index + 1).to_u64, next_entry_bytes)
+          memory.write(current_offset, next_entry_bytes)
+
+          # Write d_ino (u64) - inode (we use 0)
+          ino_bytes = Bytes.new(8)
+          IO::ByteFormat::LittleEndian.encode(0_u64, ino_bytes)
+          memory.write(current_offset + 8, ino_bytes)
+
+          # Write d_namlen (u32)
+          namlen_bytes = Bytes.new(4)
+          IO::ByteFormat::LittleEndian.encode(name_bytes.size.to_u32, namlen_bytes)
+          memory.write(current_offset + 16, namlen_bytes)
+
+          # Write d_type (u8)
+          d_type = entry.file_type.value
+          memory.write(current_offset + 20, Bytes[d_type])
+
+          # Padding (3 bytes to align to 24)
+          memory.write(current_offset + 21, Bytes[0, 0, 0])
+
+          # Write d_name (name_len bytes, not null terminated)
+          memory.write(current_offset + 24, name_bytes)
+
+          bytes_written += dirent_size
+          current_offset += dirent_size
+          entry_index += 1
+        end
+
+        # Write bufused
+        bufused_bytes = Bytes.new(4)
+        IO::ByteFormat::LittleEndian.encode(bytes_written, bufused_bytes)
+        memory.write(bufused_ptr, bufused_bytes)
 
         [Runtime::Value.i32(0)] # Success
       end
@@ -1538,6 +2017,227 @@ module Awsm
       linker.define_function("wasi_snapshot_preview1", "sock_shutdown", sock_shutdown_type) do |args|
         # Return ENOSYS (52) - function not supported
         [Runtime::Value.i32(52)]
+      end
+
+      # poll_oneoff: Poll for events on subscriptions (i32, i32, i32, i32) -> i32
+      # Params:
+      #   in_ptr: pointer to array of subscriptions
+      #   out_ptr: pointer to array of events (output)
+      #   nsubscriptions: number of subscriptions
+      #   nevents_ptr: pointer to write number of triggered events
+      # Returns: errno
+      #
+      # Subscription structure (48 bytes):
+      #   userdata: u64       @ 0
+      #   u.tag: u8           @ 8  (0=clock, 1=fd_read, 2=fd_write)
+      #   u.u.clock:
+      #     id: u32           @ 16
+      #     timeout: u64      @ 24
+      #     precision: u64    @ 32
+      #     flags: u16        @ 40 (bit 0: absolute time if set)
+      #   u.u.fd_readwrite:
+      #     file_descriptor: u32 @ 16
+      #
+      # Event structure (32 bytes):
+      #   userdata: u64       @ 0
+      #   error: u16          @ 8
+      #   type: u8            @ 10
+      #   fd_readwrite:
+      #     nbytes: u64       @ 16
+      #     flags: u16        @ 24
+      poll_oneoff_type = Types::FuncType.new(
+        params: [Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32, Types::ValueType::I32],
+        results: [Types::ValueType::I32]
+      )
+      linker.define_function("wasi_snapshot_preview1", "poll_oneoff", poll_oneoff_type) do |args|
+        in_ptr = args[0].as_i32.to_u32
+        out_ptr = args[1].as_i32.to_u32
+        nsubscriptions = args[2].as_i32.to_u32
+        nevents_ptr = args[3].as_i32.to_u32
+
+        memory = store.memory(0_u32)
+
+        # No subscriptions is an error
+        if nsubscriptions == 0
+          [Runtime::Value.i32(28)] # EINVAL
+        else
+          # Track events that have triggered
+          events = [] of {userdata: UInt64, error: UInt16, event_type: UInt8, nbytes: UInt64, flags: UInt16}
+
+          # Find the earliest clock deadline to sleep until
+          earliest_deadline : Time? = nil
+          now = Time.utc
+
+          # First pass: process all subscriptions
+          nsubscriptions.times do |i|
+            sub_offset = in_ptr + (i * 48)
+
+            # Read userdata (u64 @ offset 0)
+            userdata_bytes = Bytes.new(8)
+            memory.read(sub_offset, userdata_bytes)
+            userdata = IO::ByteFormat::LittleEndian.decode(UInt64, userdata_bytes)
+
+            # Read subscription tag (u8 @ offset 8)
+            tag_bytes = Bytes.new(1)
+            memory.read(sub_offset + 8, tag_bytes)
+            tag = tag_bytes[0]
+
+            case tag
+            when 0 # Clock subscription
+              # Read clock id (u32 @ offset 16)
+              clock_id_bytes = Bytes.new(4)
+              memory.read(sub_offset + 16, clock_id_bytes)
+              clock_id = IO::ByteFormat::LittleEndian.decode(UInt32, clock_id_bytes)
+
+              # Read timeout (u64 @ offset 24)
+              timeout_bytes = Bytes.new(8)
+              memory.read(sub_offset + 24, timeout_bytes)
+              timeout_ns = IO::ByteFormat::LittleEndian.decode(UInt64, timeout_bytes)
+
+              # Read flags (u16 @ offset 40)
+              flags_bytes = Bytes.new(2)
+              memory.read(sub_offset + 40, flags_bytes)
+              flags = IO::ByteFormat::LittleEndian.decode(UInt16, flags_bytes)
+
+              # Calculate deadline
+              is_absolute = (flags & 1) != 0
+              deadline = if is_absolute
+                           # Absolute time - timeout_ns is nanoseconds since Unix epoch
+                           Time.unix_ns(timeout_ns.to_i64)
+                         else
+                           # Relative time - timeout_ns is nanoseconds from now
+                           now + timeout_ns.nanoseconds
+                         end
+
+              # Track earliest deadline
+              if earliest_deadline.nil? || deadline < earliest_deadline.not_nil!
+                earliest_deadline = deadline
+              end
+
+              # Check if deadline already passed
+              if deadline <= now
+                events << {userdata: userdata, error: 0_u16, event_type: 0_u8, nbytes: 0_u64, flags: 0_u16}
+              end
+
+            when 1 # FD read subscription
+              # Read file_descriptor (u32 @ offset 16)
+              fd_bytes = Bytes.new(4)
+              memory.read(sub_offset + 16, fd_bytes)
+              fd = IO::ByteFormat::LittleEndian.decode(UInt32, fd_bytes)
+
+              # Check if FD is valid
+              fd_handle = wasi.filesystem.get(fd)
+              if fd_handle.nil? && fd > 2 # 0, 1, 2 are stdio
+                events << {userdata: userdata, error: 8_u16, event_type: 1_u8, nbytes: 0_u64, flags: 0_u16} # EBADF
+              else
+                # For now, report FD as ready immediately (non-blocking stub)
+                # A proper implementation would use IO::Select or similar
+                events << {userdata: userdata, error: 0_u16, event_type: 1_u8, nbytes: 0_u64, flags: 0_u16}
+              end
+
+            when 2 # FD write subscription
+              # Read file_descriptor (u32 @ offset 16)
+              fd_bytes = Bytes.new(4)
+              memory.read(sub_offset + 16, fd_bytes)
+              fd = IO::ByteFormat::LittleEndian.decode(UInt32, fd_bytes)
+
+              # Check if FD is valid
+              fd_handle = wasi.filesystem.get(fd)
+              if fd_handle.nil? && fd > 2 # 0, 1, 2 are stdio
+                events << {userdata: userdata, error: 8_u16, event_type: 2_u8, nbytes: 0_u64, flags: 0_u16} # EBADF
+              else
+                # For now, report FD as ready immediately (non-blocking stub)
+                events << {userdata: userdata, error: 0_u16, event_type: 2_u8, nbytes: 0_u64, flags: 0_u16}
+              end
+
+            else
+              # Unknown subscription type - return error
+              events << {userdata: userdata, error: 28_u16, event_type: tag, nbytes: 0_u64, flags: 0_u16} # EINVAL
+            end
+          end
+
+          # If no events yet and we have a clock deadline, sleep until it
+          if events.empty? && earliest_deadline
+            sleep_duration = earliest_deadline.not_nil! - Time.utc
+            if sleep_duration.total_nanoseconds > 0
+              sleep(sleep_duration)
+            end
+
+            # After sleeping, process clock subscriptions again to generate events
+            nsubscriptions.times do |i|
+              sub_offset = in_ptr + (i * 48)
+
+              # Read tag
+              tag_bytes = Bytes.new(1)
+              memory.read(sub_offset + 8, tag_bytes)
+              tag = tag_bytes[0]
+
+              next unless tag == 0 # Only clock subscriptions
+
+              # Read userdata
+              userdata_bytes = Bytes.new(8)
+              memory.read(sub_offset, userdata_bytes)
+              userdata = IO::ByteFormat::LittleEndian.decode(UInt64, userdata_bytes)
+
+              # Read timeout and flags
+              timeout_bytes = Bytes.new(8)
+              memory.read(sub_offset + 24, timeout_bytes)
+              timeout_ns = IO::ByteFormat::LittleEndian.decode(UInt64, timeout_bytes)
+
+              flags_bytes = Bytes.new(2)
+              memory.read(sub_offset + 40, flags_bytes)
+              flags = IO::ByteFormat::LittleEndian.decode(UInt16, flags_bytes)
+
+              is_absolute = (flags & 1) != 0
+              now = Time.utc
+              deadline = if is_absolute
+                           Time.unix_ns(timeout_ns.to_i64)
+                         else
+                           # For relative, we slept the full duration so it's ready
+                           now
+                         end
+
+              if deadline <= now
+                events << {userdata: userdata, error: 0_u16, event_type: 0_u8, nbytes: 0_u64, flags: 0_u16}
+              end
+            end
+          end
+
+          # Write events to output buffer
+          events.each_with_index do |event, i|
+            event_offset = out_ptr + (i * 32)
+
+            # Write userdata (u64 @ offset 0)
+            userdata_bytes = Bytes.new(8)
+            IO::ByteFormat::LittleEndian.encode(event[:userdata], userdata_bytes)
+            memory.write(event_offset, userdata_bytes)
+
+            # Write error (u16 @ offset 8)
+            error_bytes = Bytes.new(2)
+            IO::ByteFormat::LittleEndian.encode(event[:error], error_bytes)
+            memory.write(event_offset + 8, error_bytes)
+
+            # Write type (u8 @ offset 10)
+            memory.write(event_offset + 10, Bytes[event[:event_type]])
+
+            # Write fd_readwrite.nbytes (u64 @ offset 16)
+            nbytes_bytes = Bytes.new(8)
+            IO::ByteFormat::LittleEndian.encode(event[:nbytes], nbytes_bytes)
+            memory.write(event_offset + 16, nbytes_bytes)
+
+            # Write fd_readwrite.flags (u16 @ offset 24)
+            flags_bytes = Bytes.new(2)
+            IO::ByteFormat::LittleEndian.encode(event[:flags], flags_bytes)
+            memory.write(event_offset + 24, flags_bytes)
+          end
+
+          # Write number of events
+          nevents_bytes = Bytes.new(4)
+          IO::ByteFormat::LittleEndian.encode(events.size.to_u32, nevents_bytes)
+          memory.write(nevents_ptr, nevents_bytes)
+
+          [Runtime::Value.i32(0)] # Success
+        end
       end
     end
   end

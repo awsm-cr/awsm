@@ -1,3 +1,4 @@
+require "vsock"
 require "./network"
 
 module Awsm::WASI::Preview2
@@ -7,20 +8,20 @@ module Awsm::WASI::Preview2
   module Tcp
     # TCP socket resource
     class TcpSocket
-      @socket : VSock::TCPSocket
-      @provider : VSock::Provider
+      @socket : VSock::TCP::Socket
+      @network : VSock::TCP::Network
 
-      def initialize(@socket : VSock::TCPSocket, @provider : VSock::Provider)
+      def initialize(@socket : VSock::TCP::Socket, @network : VSock::TCP::Network)
       end
 
       # Start a connect operation to a remote address
-      def start_connect(network : Network::IpSocketAddress) : Result(Nil, Network::ErrorCode)
+      def start_connect(addr : Network::IpSocketAddress) : Result(Nil, Network::ErrorCode)
         begin
-          # For already connected sockets (from provider.tcp_connect), this is a no-op
+          # For already connected sockets, this is a no-op
           Result(Nil, Network::ErrorCode).ok(nil)
-        rescue ex : Socket::ConnectError
+        rescue ex : ::Socket::ConnectError
           Result(Nil, Network::ErrorCode).err(Network::ErrorCode::ConnectionRefused)
-        rescue ex : Socket::Error
+        rescue ex : ::Socket::Error
           Result(Nil, Network::ErrorCode).err(Network::ErrorCode::Unknown)
         rescue ex
           Result(Nil, Network::ErrorCode).err(Network::ErrorCode::Unknown)
@@ -72,16 +73,20 @@ module Awsm::WASI::Preview2
 
       # Get local address
       def local_address : Result(Network::IpSocketAddress, Network::ErrorCode)
-        addr = Network.from_vsock_address(@socket.local_address)
-        Result(Network::IpSocketAddress, Network::ErrorCode).ok(addr)
+        begin
+          addr = Network.from_socket_address(@socket.local_address)
+          Result(Network::IpSocketAddress, Network::ErrorCode).ok(addr)
+        rescue ex : ::Socket::Error
+          Result(Network::IpSocketAddress, Network::ErrorCode).err(Network::ErrorCode::InvalidArgument)
+        end
       end
 
       # Get remote address
       def remote_address : Result(Network::IpSocketAddress, Network::ErrorCode)
-        if remote = @socket.remote_address
-          addr = Network.from_vsock_address(remote)
+        begin
+          addr = Network.from_socket_address(@socket.remote_address)
           Result(Network::IpSocketAddress, Network::ErrorCode).ok(addr)
-        else
+        rescue ex : ::Socket::Error
           Result(Network::IpSocketAddress, Network::ErrorCode).err(Network::ErrorCode::InvalidArgument)
         end
       end
@@ -89,8 +94,12 @@ module Awsm::WASI::Preview2
       # Shutdown the socket (read, write, or both)
       def shutdown(how : ShutdownType) : Result(Nil, Network::ErrorCode)
         begin
-          # VSock sockets don't have granular shutdown, so we just close
-          if how.both?
+          case how
+          when .read?
+            @socket.close_read
+          when .write?
+            @socket.close_write
+          when .both?
             @socket.close
           end
           Result(Nil, Network::ErrorCode).ok(nil)
@@ -112,23 +121,22 @@ module Awsm::WASI::Preview2
       Both
     end
 
-    # Create a TCP socket
-    def self.create_tcp_socket(provider : VSock::Provider) : TcpSocket
-      # Create an unconnected socket (will be connected via start_connect)
-      vsock_socket = provider.tcp_socket
-      TcpSocket.new(vsock_socket, provider)
+    # Create a TCP socket (unconnected)
+    def self.create_tcp_socket(network : VSock::TCP::Network) : TcpSocket
+      socket = network.socket.new
+      TcpSocket.new(socket, network)
     end
 
     # Connect to a TCP server
-    def self.tcp_connect(provider : VSock::Provider, network : Network::IpSocketAddress) : Result(TcpSocket, Network::ErrorCode)
+    def self.tcp_connect(network : VSock::TCP::Network, addr : Network::IpSocketAddress) : Result(TcpSocket, Network::ErrorCode)
       begin
-        vsock_addr = Network.to_vsock_address(network)
-        vsock_socket = provider.tcp_connect(vsock_addr.host, vsock_addr.port)
-        socket = TcpSocket.new(vsock_socket, provider)
-        Result(TcpSocket, Network::ErrorCode).ok(socket)
-      rescue ex : Socket::ConnectError
+        host = addr.address[1]
+        port = addr.port.to_i32
+        socket = network.socket.new(host, port)
+        Result(TcpSocket, Network::ErrorCode).ok(TcpSocket.new(socket, network))
+      rescue ex : ::Socket::ConnectError
         Result(TcpSocket, Network::ErrorCode).err(Network::ErrorCode::ConnectionRefused)
-      rescue ex : Socket::Error
+      rescue ex : ::Socket::Error
         Result(TcpSocket, Network::ErrorCode).err(Network::ErrorCode::Unknown)
       rescue ex
         Result(TcpSocket, Network::ErrorCode).err(Network::ErrorCode::Unknown)

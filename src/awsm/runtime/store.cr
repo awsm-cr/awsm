@@ -1,3 +1,5 @@
+require "json"
+
 module Awsm::Runtime
   # The runtime store manages all WebAssembly runtime instances and their lifecycle.
   #
@@ -63,6 +65,9 @@ module Awsm::Runtime
       # Flattened array of all locals (parameters + local variables)
       getter locals : Array(Types::ValueType)
 
+      # Optional name for this function (from export or name section)
+      getter name : String?
+
       @store : Store?
 
       # Creates a new WASM function instance.
@@ -70,13 +75,30 @@ module Awsm::Runtime
       # Parameters:
       # - `type`: The function's type signature
       # - `code`: The AST representation of the function's code
-      def initialize(@type : Types::FuncType, @code : AST::Function)
+      # - `name`: Optional name for debugging/tracing
+      def initialize(@type : Types::FuncType, @code : AST::Function, @name : String? = nil)
         # Expand local declarations into flat array
         @locals = @type.params.types.dup
         @code.locals.each do |local_type|
           @locals << local_type
         end
         @store = nil
+      end
+
+      def to_json(json : JSON::Builder) : Nil
+        json.object do
+          json.field "name", @name if @name
+          json.field "params" do
+            json.array do
+              @type.params.types.each { |t| json.string(t.to_s) }
+            end
+          end
+          json.field "results" do
+            json.array do
+              @type.results.types.each { |t| json.string(t.to_s) }
+            end
+          end
+        end
       end
 
       # Sets the store reference after the function is added to a store.
@@ -197,9 +219,9 @@ module Awsm::Runtime
       # - `index`: The index to retrieve
       #
       # Returns the element value (function index or nil).
-      # Raises `InvalidTableIndex` if the index is out of bounds.
+      # Raises `TableAccessOutOfBounds` if the index is out of bounds.
       def get(index : UInt32) : UInt32?
-        raise Error::InvalidTableIndex.new(index) if index >= size
+        raise Error::TableAccessOutOfBounds.new(index, size) if index >= size
         @elements[index]
       end
 
@@ -209,9 +231,9 @@ module Awsm::Runtime
       # - `index`: The index to set
       # - `value`: The value to store (function index or nil)
       #
-      # Raises `InvalidTableIndex` if the index is out of bounds.
+      # Raises `TableAccessOutOfBounds` if the index is out of bounds.
       def set(index : UInt32, value : UInt32?) : Nil
-        raise Error::InvalidTableIndex.new(index) if index >= size
+        raise Error::TableAccessOutOfBounds.new(index, size) if index >= size
         @elements[index] = value
       end
     end

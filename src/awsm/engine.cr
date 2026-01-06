@@ -130,7 +130,8 @@ module Awsm
         env: env_vars,
         preopen_dirs: preopen_paths,
         vfs: config.vfs,
-        vsock: config.vsock
+        tcp_network: config.tcp_network,
+        udp_network: config.udp_network
       )
 
       # Create store and linker
@@ -156,7 +157,8 @@ module Awsm
       ctx_builder = ctx_builder.stdout(config.stdout) if config.stdout
       ctx_builder = ctx_builder.stderr(config.stderr) if config.stderr
       ctx_builder = ctx_builder.vfs(config.vfs) if config.vfs
-      ctx_builder = ctx_builder.vsock(config.vsock) if config.vsock
+      ctx_builder = ctx_builder.tcp(config.tcp_network) if config.tcp_network
+      ctx_builder = ctx_builder.udp(config.udp_network) if config.udp_network
 
       if config.env_vars
         config.env_vars.not_nil!.each do |k, v|
@@ -227,7 +229,8 @@ module Awsm
     property stdout : ::IO?
     property stderr : ::IO?
     property vfs : VFS::FileSystem?
-    property vsock : VSock::Provider?
+    property tcp_network : VSock::TCP::Network?
+    property udp_network : VSock::UDP::Network?
     property preopens : Array(Tuple(String, String?))
     property inherit_env : Bool
 
@@ -238,7 +241,8 @@ module Awsm
       @stdout = nil
       @stderr = nil
       @vfs = nil
-      @vsock = nil
+      @tcp_network = nil
+      @udp_network = nil
       @preopens = [] of Tuple(String, String?)
       @inherit_env = false
     end
@@ -271,8 +275,30 @@ module Awsm
       @vfs = filesystem
     end
 
-    def vsock(provider : VSock::Provider)
-      @vsock = provider
+    def tcp(network : VSock::TCP::Network)
+      @tcp_network = network
+    end
+
+    def udp(network : VSock::UDP::Network)
+      @udp_network = network
+    end
+
+    # Set both TCP and UDP to system sockets
+    def system_sockets
+      @tcp_network = VSock::TCP.system
+      @udp_network = VSock::UDP.system
+    end
+
+    # Set both TCP and UDP to memory sockets
+    def memory_sockets
+      @tcp_network = VSock::TCP.memory
+      @udp_network = VSock::UDP.memory
+    end
+
+    # Set both TCP and UDP to memory sockets with shared gateway
+    def memory_sockets(gateway : VSock::Memory::Gateway)
+      @tcp_network = VSock::TCP.memory(gateway)
+      @udp_network = VSock::UDP.memory(gateway)
     end
 
     def preopen(guest_path : String, host_path : String? = nil)

@@ -1,69 +1,39 @@
 require "../spec_helper"
 
+private def compile_module(wat : String) : Awsm::AST::Module
+  mod = Awsm::Text::Parser.parse(wat)
+  # Normalize through the binary encoder/decoder so these specs exercise the same
+  # binary parsing path as real fixtures (without hand-maintaining byte sizes).
+  bytes = Awsm::Binary::Encoder.encode(mod)
+  Awsm::Binary::Parser.parse(bytes)
+end
+
 describe "WASM Integration" do
   describe "simple add function" do
     it "parses, validates, and executes" do
-      # WASM module with a simple add function: (i32, i32) -> i32
-      wasm_bytes = Bytes[
-        0x00, 0x61, 0x73, 0x6D, # Magic
-        0x01, 0x00, 0x00, 0x00, # Version
+      mod = compile_module(<<-WAT
+      (module
+        (func (export "add") (param i32 i32) (result i32)
+          local.get 0
+          local.get 1
+          i32.add))
+      WAT
+      )
 
-        # Type section
-        0x01,             # Section ID
-        0x07,             # Size
-        0x01,             # 1 type
-        0x60,             # func
-        0x02, 0x7F, 0x7F, # 2 params: i32, i32
-        0x01, 0x7F,       # 1 result: i32
-
-        # Function section
-        0x03, 0x02, 0x01, 0x00, # 1 function, type 0
-
-        # Export section
-        0x07,             # Section ID
-        0x07,             # Size
-        0x01,             # 1 export
-        0x03,             # Name length
-        0x61, 0x64, 0x64, # "add"
-        0x00,             # Export kind: function
-        0x00,             # Function index 0
-
-        # Code section
-        0x0A,       # Section ID
-        0x09,       # Size
-        0x01,       # 1 function
-        0x07,       # Body size
-        0x00,       # 0 locals
-        0x20, 0x00, # local.get 0
-        0x20, 0x01, # local.get 1
-        0x6A,       # i32.add
-        0x0B,       # end
-      ]
-
-      # Parse the module
-      mod = Awsm::Binary::Parser.parse(wasm_bytes)
-
-      # Validate the module
       Awsm::Validation::Validator.validate(mod)
 
-      # Create runtime store
       store = Awsm::Runtime::Store.new
-
-      # Add the function to the store
       func_type = mod.types[0]
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, mod.functions[0])
-      func_idx = store.add_function(wasm_func)
+      store.add_function(wasm_func)
 
-      # Create executor and execute
       executor = Awsm::Runtime::Executor.new(store)
-
       args = [
         Awsm::Runtime::Value.i32(10),
         Awsm::Runtime::Value.i32(32),
       ]
 
       results = executor.execute_function(wasm_func, args)
-
       results.size.should eq(1)
       results[0].as_i32.should eq(42)
     end
@@ -71,32 +41,16 @@ describe "WASM Integration" do
 
   describe "function with locals" do
     it "executes function with local variables" do
-      # WASM module: () -> i32
-      # Sets a local to 42 and returns it
-      wasm_bytes = Bytes[
-        0x00, 0x61, 0x73, 0x6D,
-        0x01, 0x00, 0x00, 0x00,
+      mod = compile_module(<<-WAT
+      (module
+        (func (result i32)
+          (local i32)
+          i32.const 42
+          local.set 0
+          local.get 0))
+      WAT
+      )
 
-        # Type: () -> i32
-        0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7F,
-
-        # Function section
-        0x03, 0x02, 0x01, 0x00,
-
-        # Code with local variable
-        0x0A,       # Section ID
-        0x0A,       # Size
-        0x01,       # 1 function
-        0x08,       # Body size
-        0x01,       # 1 local declaration
-        0x01, 0x7F, # 1 local of type i32
-        0x41, 0x2A, # i32.const 42
-        0x21, 0x00, # local.set 0
-        0x20, 0x00, # local.get 0
-        0x0B,       # end
-      ]
-
-      mod = Awsm::Binary::Parser.parse(wasm_bytes)
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
@@ -106,7 +60,6 @@ describe "WASM Integration" do
 
       executor = Awsm::Runtime::Executor.new(store)
       results = executor.execute_function(wasm_func, [] of Awsm::Runtime::Value)
-
       results.size.should eq(1)
       results[0].as_i32.should eq(42)
     end
@@ -114,33 +67,17 @@ describe "WASM Integration" do
 
   describe "multiple operations" do
     it "executes multiple arithmetic operations" do
-      # WASM module: (i32, i32) -> i32
-      # Computes (a + b) * 2
-      wasm_bytes = Bytes[
-        0x00, 0x61, 0x73, 0x6D,
-        0x01, 0x00, 0x00, 0x00,
+      mod = compile_module(<<-WAT
+      (module
+        (func (param i32 i32) (result i32)
+          local.get 0
+          local.get 1
+          i32.add
+          i32.const 2
+          i32.mul))
+      WAT
+      )
 
-        # Type: (i32, i32) -> i32
-        0x01, 0x06, 0x01, 0x60, 0x02, 0x7F, 0x7F, 0x01, 0x7F,
-
-        # Function section
-        0x03, 0x02, 0x01, 0x00,
-
-        # Code section
-        0x0A,       # Section ID
-        0x0C,       # Size
-        0x01,       # 1 function
-        0x0A,       # Body size
-        0x00,       # 0 locals
-        0x20, 0x00, # local.get 0
-        0x20, 0x01, # local.get 1
-        0x6A,       # i32.add
-        0x41, 0x02, # i32.const 2
-        0x6C,       # i32.mul
-        0x0B,       # end
-      ]
-
-      mod = Awsm::Binary::Parser.parse(wasm_bytes)
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
@@ -161,31 +98,15 @@ describe "WASM Integration" do
 
   describe "comparison operations" do
     it "executes comparison and returns boolean as i32" do
-      # WASM module: (i32, i32) -> i32
-      # Returns 1 if a < b, else 0
-      wasm_bytes = Bytes[
-        0x00, 0x61, 0x73, 0x6D,
-        0x01, 0x00, 0x00, 0x00,
+      mod = compile_module(<<-WAT
+      (module
+        (func (param i32 i32) (result i32)
+          local.get 0
+          local.get 1
+          i32.lt_s))
+      WAT
+      )
 
-        # Type: (i32, i32) -> i32
-        0x01, 0x06, 0x01, 0x60, 0x02, 0x7F, 0x7F, 0x01, 0x7F,
-
-        # Function section
-        0x03, 0x02, 0x01, 0x00,
-
-        # Code section
-        0x0A,       # Section ID
-        0x09,       # Size
-        0x01,       # 1 function
-        0x07,       # Body size
-        0x00,       # 0 locals
-        0x20, 0x00, # local.get 0
-        0x20, 0x01, # local.get 1
-        0x48,       # i32.lt_s
-        0x0B,       # end
-      ]
-
-      mod = Awsm::Binary::Parser.parse(wasm_bytes)
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
@@ -215,50 +136,35 @@ describe "WASM Integration" do
 
   describe "memory operations" do
     it "reads and writes to linear memory" do
-      # WASM module with memory: stores a value and reads it back
-      wasm_bytes = Bytes[
-        0x00, 0x61, 0x73, 0x6D,
-        0x01, 0x00, 0x00, 0x00,
+      mod = compile_module(<<-WAT
+      (module
+        (memory 1)
+        (func (result i32)
+          i32.const 0
+          i32.const 42
+          i32.store
+          i32.const 0
+          i32.load
+          )
+        )
+      WAT
+      )
 
-        # Type: () -> i32
-        0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7F,
-
-        # Function section
-        0x03, 0x02, 0x01, 0x00,
-
-        # Memory section
-        0x05, 0x03, 0x01, 0x00, 0x01, # 1 memory, min=1 page
-
-        # Code section
-        0x0A,             # Section ID
-        0x11,             # Size
-        0x01,             # 1 function
-        0x0F,             # Body size
-        0x00,             # 0 locals
-        0x41, 0x00,       # i32.const 0 (address)
-        0x41, 0x2A,       # i32.const 42 (value)
-        0x36, 0x02, 0x00, # i32.store align=2 offset=0
-        0x41, 0x00,       # i32.const 0 (address)
-        0x28, 0x02, 0x00, # i32.load align=2 offset=0
-        0x0B,             # end
-      ]
-
-      mod = Awsm::Binary::Parser.parse(wasm_bytes)
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
 
-      # Add memory to store
+      # Runtime instantiation isn’t wired up here yet, so supply memory explicitly.
       limits = Awsm::Types::Limits.new(min: 1_u32, max: nil)
       memory = Awsm::Runtime::Memory.new(limits)
       store.add_memory(memory)
 
-      # Add function to store
       func_type = mod.types[0]
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, mod.functions[0])
       store.add_function(wasm_func)
 
       executor = Awsm::Runtime::Executor.new(store)
+      executor.set_instance_addrs(memory_addrs: [0_u32], current_module: mod)
       results = executor.execute_function(wasm_func, [] of Awsm::Runtime::Value)
 
       results[0].as_i32.should eq(42)
@@ -267,41 +173,27 @@ describe "WASM Integration" do
 
   describe "control flow" do
     it "executes loop with br_if" do
-      # WASM module: () -> i32
-      # Loop that counts from 0 to 10
-      wasm_bytes = Bytes[
-        0x00, 0x61, 0x73, 0x6D,
-        0x01, 0x00, 0x00, 0x00,
+      mod = compile_module(<<-WAT
+      (module
+        (func (result i32)
+          (local i32)
+          i32.const 0
+          local.set 0
+          loop
+            block
+              local.get 0
+              i32.const 1
+              i32.add
+              local.tee 0
+              i32.const 10
+              i32.lt_s
+              br_if 1
+            end
+          end
+          local.get 0))
+      WAT
+      )
 
-        # Type: () -> i32
-        0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7F,
-
-        # Function section
-        0x03, 0x02, 0x01, 0x00,
-
-        # Code section
-        0x0A,       # Section ID
-        0x14,       # Size (20 bytes)
-        0x01,       # 1 function
-        0x12,       # Body size (18 bytes)
-        0x01,       # 1 local declaration
-        0x01, 0x7F, # 1 local of type i32
-        0x41, 0x00, # i32.const 0
-        0x21, 0x00, # local.set 0
-        0x03, 0x40, # loop (empty block type)
-        0x20, 0x00, # local.get 0
-        0x41, 0x01, # i32.const 1
-        0x6A,       # i32.add
-        0x22, 0x00, # local.tee 0
-        0x41, 0x0A, # i32.const 10
-        0x48,       # i32.lt_s
-        0x0D, 0x00, # br_if 0
-        0x0B,       # end (loop)
-        0x20, 0x00, # local.get 0
-        0x0B,       # end (function)
-      ]
-
-      mod = Awsm::Binary::Parser.parse(wasm_bytes)
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
@@ -317,38 +209,22 @@ describe "WASM Integration" do
     end
 
     it "executes if/else conditionals" do
-      # WASM module: (i32) -> i32
-      # Returns 42 if input >= 5, otherwise returns input * 2
-      wasm_bytes = Bytes[
-        0x00, 0x61, 0x73, 0x6D,
-        0x01, 0x00, 0x00, 0x00,
+      mod = compile_module(<<-WAT
+      (module
+        (func (param i32) (result i32)
+          local.get 0
+          i32.const 5
+          i32.ge_s
+          (if (result i32)
+            i32.const 42
+            else
+              local.get 0
+              i32.const 2
+              i32.mul
+            end)))
+      WAT
+      )
 
-        # Type: (i32) -> i32
-        0x01, 0x06, 0x01, 0x60, 0x01, 0x7F, 0x01, 0x7F,
-
-        # Function section
-        0x03, 0x02, 0x01, 0x00,
-
-        # Code section
-        0x0A,       # Section ID
-        0x15,       # Size (21 bytes)
-        0x01,       # 1 function
-        0x13,       # Body size (19 bytes)
-        0x00,       # 0 locals
-        0x20, 0x00, # local.get 0
-        0x41, 0x05, # i32.const 5
-        0x4E,       # i32.ge_s
-        0x04, 0x7F, # if (result i32)
-        0x41, 0x2A, # i32.const 42
-        0x05,       # else
-        0x20, 0x00, # local.get 0
-        0x41, 0x02, # i32.const 2
-        0x6C,       # i32.mul
-        0x0B,       # end (if)
-        0x0B,       # end (function)
-      ]
-
-      mod = Awsm::Binary::Parser.parse(wasm_bytes)
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
@@ -370,52 +246,36 @@ describe "WASM Integration" do
 
   describe "factorial" do
     it "computes factorial iteratively" do
-      # WASM module: (i32) -> i32
-      # Computes factorial using a loop with early return for n < 2
-      wasm_bytes = Bytes[
-        0x00, 0x61, 0x73, 0x6D,
-        0x01, 0x00, 0x00, 0x00,
+      mod = compile_module(<<-WAT
+      (module
+        (func (param i32) (result i32)
+          (local i32)
+          local.get 0
+          i32.const 2
+          i32.lt_s
+          (if (result i32)
+            i32.const 1
+            else
+              i32.const 1
+              local.set 1
+              loop
+                local.get 1
+                local.get 0
+                i32.mul
+                local.set 1
+                local.get 0
+                i32.const 1
+                i32.sub
+                local.tee 0
+                i32.const 1
+                i32.gt_s
+                br_if 0
+              end
+              local.get 1
+             end)))
+      WAT
+      )
 
-        # Type: (i32) -> i32
-        0x01, 0x06, 0x01, 0x60, 0x01, 0x7F, 0x01, 0x7F,
-
-        # Function section
-        0x03, 0x02, 0x01, 0x00,
-
-        # Code section
-        0x0A,       # Section ID
-        0x26,       # Size (38 bytes)
-        0x01,       # 1 function
-        0x24,       # Body size (36 bytes)
-        0x01,       # 1 local declaration
-        0x01, 0x7F, # 1 local of type i32 (accumulator)
-        0x20, 0x00, # local.get 0
-        0x41, 0x02, # i32.const 2
-        0x48,       # i32.lt_s (n < 2?)
-        0x04, 0x7F, # if (result i32)
-        0x41, 0x01, # i32.const 1
-        0x05,       # else
-        0x41, 0x01, # i32.const 1
-        0x21, 0x01, # local.set 1 (acc = 1)
-        0x03, 0x40, # loop
-        0x20, 0x01, # local.get 1
-        0x20, 0x00, # local.get 0
-        0x6C,       # i32.mul
-        0x21, 0x01, # local.set 1 (acc *= n)
-        0x20, 0x00, # local.get 0
-        0x41, 0x01, # i32.const 1
-        0x6B,       # i32.sub
-        0x22, 0x00, # local.tee 0 (n--)
-        0x41, 0x01, # i32.const 1
-        0x4A,       # i32.gt_s (n > 1?)
-        0x0D, 0x00, # br_if 0
-        0x0B,       # end (loop)
-        0x20, 0x01, # local.get 1
-        0x0B,       # end (if)
-        0x0B,       # end (function)
-      ]
-
-      mod = Awsm::Binary::Parser.parse(wasm_bytes)
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
@@ -441,64 +301,47 @@ describe "WASM Integration" do
 
   describe "fibonacci" do
     it "computes fibonacci iteratively" do
-      # WASM module: (i32) -> i32
-      # Computes nth fibonacci number with proper base cases
-      wasm_bytes = Bytes[
-        0x00, 0x61, 0x73, 0x6D,
-        0x01, 0x00, 0x00, 0x00,
+      mod = compile_module(<<-WAT
+      (module
+        (func (param i32) (result i32)
+          (local i32 i32)
+          local.get 0
+          i32.const 1
+          i32.le_s
+          (if (result i32)
+            local.get 0
+            else
+              i32.const 0
+              local.set 1
+              i32.const 1
+              local.set 2
+              local.get 0
+              i32.const 1
+              i32.sub
+              local.set 0
+              loop
+                local.get 1
+                local.get 2
+                i32.add
+                local.get 2
+                local.set 1
+                local.set 2
+                local.get 0
+                i32.const 1
+                i32.sub
+                local.tee 0
+                i32.const 0
+                i32.gt_s
+                br_if 0
+              end
+              local.get 2
+            end
+          )
+        )
+      )
+      WAT
+      )
 
-        # Type: (i32) -> i32
-        0x01, 0x06, 0x01, 0x60, 0x01, 0x7F, 0x01, 0x7F,
-
-        # Function section
-        0x03, 0x02, 0x01, 0x00,
-
-        # Code section
-        0x0A,       # Section ID
-        0x33,       # Size (51 bytes)
-        0x01,       # 1 function
-        0x31,       # Body size (49 bytes)
-        0x02,       # 2 local declarations
-        0x01, 0x7F, # 1 local of type i32 (a)
-        0x01, 0x7F, # 1 local of type i32 (b)
-        # Check if n <= 1
-        0x20, 0x00, # local.get 0
-        0x41, 0x01, # i32.const 1
-        0x4C,       # i32.le_s (n <= 1?)
-        0x04, 0x7F, # if (result i32)
-        0x20, 0x00, # local.get 0 (return n)
-        0x05,       # else
-        # Initialize: a=0, b=1
-        0x41, 0x00, # i32.const 0
-        0x21, 0x01, # local.set 1 (a = 0)
-        0x41, 0x01, # i32.const 1
-        0x21, 0x02, # local.set 2 (b = 1)
-        # Loop n-1 times
-        0x20, 0x00, # local.get 0
-        0x41, 0x01, # i32.const 1
-        0x6B,       # i32.sub
-        0x21, 0x00, # local.set 0 (n = n-1)
-        0x03, 0x40, # loop
-        0x20, 0x01, # local.get 1
-        0x20, 0x02, # local.get 2
-        0x6A,       # i32.add (a + b)
-        0x20, 0x02, # local.get 2
-        0x21, 0x01, # local.set 1 (a = b)
-        0x21, 0x02, # local.set 2 (b = a + b)
-        0x20, 0x00, # local.get 0
-        0x41, 0x01, # i32.const 1
-        0x6B,       # i32.sub
-        0x22, 0x00, # local.tee 0 (n--)
-        0x41, 0x00, # i32.const 0
-        0x4A,       # i32.gt_s (n > 0?)
-        0x0D, 0x00, # br_if 0
-        0x0B,       # end (loop)
-        0x20, 0x02, # local.get 2 (return b)
-        0x0B,       # end (if)
-        0x0B,       # end (function)
-      ]
-
-      mod = Awsm::Binary::Parser.parse(wasm_bytes)
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new

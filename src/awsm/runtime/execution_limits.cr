@@ -108,9 +108,9 @@ module Awsm::Runtime
     # Returns a new `ExecutionLimits` instance with default restrictions.
     def self.default : ExecutionLimits
       new(
-        max_instructions: 100_000_000_u64,  # 100 million instructions
-        max_call_depth: 1024_u32,           # 1024 call frames
-        max_memory_pages: 65536_u32,        # 4GB (65536 * 64KB)
+        max_instructions: 100_000_000_u64, # 100 million instructions
+        max_call_depth: 256_u32,           # 256 call frames (safe for host stack)
+        max_memory_pages: 65536_u32,       # 4GB (65536 * 64KB)
         max_table_elements: 10_000_000_u32, # 10 million table elements
         max_memories: 1_u32,
         max_tables: 1_u32

@@ -83,7 +83,8 @@ module Awsm::Runtime
     # Read a single byte
     def read_byte(addr : UInt32) : UInt8
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, @data.size.to_u32) if addr >= @data.size
+        mem_size_u32 = @data.size.to_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, mem_size_u32) if addr >= mem_size_u32
         @data[addr]
       end
     end
@@ -91,7 +92,8 @@ module Awsm::Runtime
     # Write a single byte
     def write_byte(addr : UInt32, value : UInt8) : Nil
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, @data.size.to_u32) if addr >= @data.size
+        mem_size_u32 = @data.size.to_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, mem_size_u32) if addr >= mem_size_u32
         @data[addr] = value
       end
     end
@@ -99,8 +101,19 @@ module Awsm::Runtime
     # Read bytes into a buffer
     def read(addr : UInt32, buffer : Bytes) : Nil
       with_lock do
-        end_addr = addr.to_u64 + buffer.size
-        raise Error::MemoryAccessOutOfBounds.new(addr, buffer.size.to_u32, @data.size.to_u32) if end_addr > @data.size
+        # Bounds semantics:
+        # - Access size 0 is always in-bounds (even at end of memory).
+        # - Otherwise, require: addr + size <= mem_size, trapping on wrap or overflow.
+        size_u32 = buffer.size.to_u32
+        mem_size_u32 = @data.size.to_u32
+
+        return if size_u32 == 0_u32
+
+        end_addr = addr &+ size_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if end_addr < addr
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if addr > mem_size_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if end_addr > mem_size_u32
+
         buffer.copy_from(@data[addr, buffer.size])
       end
     end
@@ -108,8 +121,19 @@ module Awsm::Runtime
     # Write bytes from a buffer
     def write(addr : UInt32, buffer : Bytes) : Nil
       with_lock do
-        end_addr = addr.to_u64 + buffer.size
-        raise Error::MemoryAccessOutOfBounds.new(addr, buffer.size.to_u32, @data.size.to_u32) if end_addr > @data.size
+        # Bounds semantics:
+        # - Access size 0 is always in-bounds (even at end of memory).
+        # - Otherwise, require: addr + size <= mem_size, trapping on wrap or overflow.
+        size_u32 = buffer.size.to_u32
+        mem_size_u32 = @data.size.to_u32
+
+        return if size_u32 == 0_u32
+
+        end_addr = addr &+ size_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if end_addr < addr
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if addr > mem_size_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if end_addr > mem_size_u32
+
         buffer.copy_to(@data[addr, buffer.size])
       end
     end
@@ -117,7 +141,14 @@ module Awsm::Runtime
     # Read an i32 (little-endian)
     def read_i32(addr : UInt32) : Int32
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, @data.size.to_u32) if addr + 4 > @data.size
+        size_u32 = 4_u32
+        mem_size_u32 = @data.size.to_u32
+
+        end_addr = addr &+ size_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if end_addr < addr
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if addr > mem_size_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if end_addr > mem_size_u32
+
         IO::ByteFormat::LittleEndian.decode(Int32, @data[addr, 4])
       end
     end
@@ -125,7 +156,8 @@ module Awsm::Runtime
     # Read i32 from 8-bit signed
     def read_i32_8s(addr : UInt32) : Int32
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, @data.size.to_u32) if addr >= @data.size
+        mem_size_u32 = @data.size.to_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, mem_size_u32) if addr >= mem_size_u32
         @data[addr].to_i8.to_i32 # Sign extend from i8 to i32
       end
     end
@@ -133,7 +165,8 @@ module Awsm::Runtime
     # Read i32 from 8-bit unsigned
     def read_i32_8u(addr : UInt32) : Int32
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, @data.size.to_u32) if addr >= @data.size
+        mem_size_u32 = @data.size.to_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, mem_size_u32) if addr >= mem_size_u32
         @data[addr].to_i32 # Zero extend from u8 to i32
       end
     end
@@ -141,7 +174,9 @@ module Awsm::Runtime
     # Read i32 from 16-bit signed
     def read_i32_16s(addr : UInt32) : Int32
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 2_u32, @data.size.to_u32) if addr + 2 > @data.size
+        size = 2_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, @data.size.to_u32) if end_addr < addr || end_addr > @data.size
         IO::ByteFormat::LittleEndian.decode(Int16, @data[addr, 2]).to_i32 # Sign extend
       end
     end
@@ -149,7 +184,9 @@ module Awsm::Runtime
     # Read i32 from 16-bit unsigned
     def read_i32_16u(addr : UInt32) : Int32
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 2_u32, @data.size.to_u32) if addr + 2 > @data.size
+        size = 2_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, @data.size.to_u32) if end_addr < addr || end_addr > @data.size
         IO::ByteFormat::LittleEndian.decode(UInt16, @data[addr, 2]).to_i32 # Zero extend
       end
     end
@@ -157,7 +194,14 @@ module Awsm::Runtime
     # Write an i32 (little-endian)
     def write_i32(addr : UInt32, value : Int32) : Nil
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, @data.size.to_u32) if addr + 4 > @data.size
+        size_u32 = 4_u32
+        mem_size_u32 = @data.size.to_u32
+
+        end_addr = addr &+ size_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if end_addr < addr
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if addr > mem_size_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if end_addr > mem_size_u32
+
         IO::ByteFormat::LittleEndian.encode(value, @data[addr, 4])
       end
     end
@@ -165,7 +209,8 @@ module Awsm::Runtime
     # Write i32 as 8-bit
     def write_i32_8(addr : UInt32, value : Int32) : Nil
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, @data.size.to_u32) if addr >= @data.size
+        mem_size_u32 = @data.size.to_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, mem_size_u32) if addr >= mem_size_u32
         @data[addr] = (value & 0xFF).to_u8
       end
     end
@@ -173,15 +218,24 @@ module Awsm::Runtime
     # Write i32 as 16-bit
     def write_i32_16(addr : UInt32, value : Int32) : Nil
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 2_u32, @data.size.to_u32) if addr + 2 > @data.size
-        IO::ByteFormat::LittleEndian.encode((value & 0xFFFF).to_i16, @data[addr, 2])
+        size_u32 = 2_u32
+        mem_size_u32 = @data.size.to_u32
+
+        end_addr = addr &+ size_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if end_addr < addr
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if addr > mem_size_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, size_u32, mem_size_u32) if end_addr > mem_size_u32
+
+        IO::ByteFormat::LittleEndian.encode((value & 0xFFFF).to_u16!.unsafe_as(Int16), @data[addr, 2])
       end
     end
 
     # Read an i64 (little-endian)
     def read_i64(addr : UInt32) : Int64
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 8_u32, @data.size.to_u32) if addr + 8 > @data.size
+        size = 8_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, @data.size.to_u32) if end_addr < addr || end_addr > @data.size
         IO::ByteFormat::LittleEndian.decode(Int64, @data[addr, 8])
       end
     end
@@ -205,7 +259,9 @@ module Awsm::Runtime
     # Read i64 from 16-bit signed
     def read_i64_16s(addr : UInt32) : Int64
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 2_u32, @data.size.to_u32) if addr + 2 > @data.size
+        size = 2_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, @data.size.to_u32) if end_addr < addr || end_addr > @data.size
         IO::ByteFormat::LittleEndian.decode(Int16, @data[addr, 2]).to_i64 # Sign extend
       end
     end
@@ -213,7 +269,9 @@ module Awsm::Runtime
     # Read i64 from 16-bit unsigned
     def read_i64_16u(addr : UInt32) : Int64
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 2_u32, @data.size.to_u32) if addr + 2 > @data.size
+        size = 2_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, @data.size.to_u32) if end_addr < addr || end_addr > @data.size
         IO::ByteFormat::LittleEndian.decode(UInt16, @data[addr, 2]).to_i64 # Zero extend
       end
     end
@@ -221,7 +279,10 @@ module Awsm::Runtime
     # Read i64 from 32-bit signed
     def read_i64_32s(addr : UInt32) : Int64
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, @data.size.to_u32) if addr + 4 > @data.size
+        size = 4_u32
+        mem_size_u32 = @data.size.to_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, mem_size_u32) if end_addr < addr || end_addr > mem_size_u32
         IO::ByteFormat::LittleEndian.decode(Int32, @data[addr, 4]).to_i64 # Sign extend
       end
     end
@@ -229,15 +290,24 @@ module Awsm::Runtime
     # Read i64 from 32-bit unsigned
     def read_i64_32u(addr : UInt32) : Int64
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, @data.size.to_u32) if addr + 4 > @data.size
-        IO::ByteFormat::LittleEndian.decode(UInt32, @data[addr, 4]).to_i64 # Zero extend
+        size = 4_u32
+        mem_size_u32 = @data.size.to_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, mem_size_u32) if end_addr < addr || end_addr > mem_size_u32
+
+        # Zero extend i32 payload into i64 without overflow-checking conversions.
+        u32 = IO::ByteFormat::LittleEndian.decode(UInt32, @data[addr, 4])
+        u32.to_u64.unsafe_as(Int64)
       end
     end
 
     # Write an i64 (little-endian)
     def write_i64(addr : UInt32, value : Int64) : Nil
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 8_u32, @data.size.to_u32) if addr + 8 > @data.size
+        size = 8_u32
+        mem_size_u32 = @data.size.to_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, mem_size_u32) if end_addr < addr || end_addr > mem_size_u32
         IO::ByteFormat::LittleEndian.encode(value, @data[addr, 8])
       end
     end
@@ -245,7 +315,8 @@ module Awsm::Runtime
     # Write i64 as 8-bit
     def write_i64_8(addr : UInt32, value : Int64) : Nil
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, @data.size.to_u32) if addr >= @data.size
+        mem_size_u32 = @data.size.to_u32
+        raise Error::MemoryAccessOutOfBounds.new(addr, 1_u32, mem_size_u32) if addr >= mem_size_u32
         @data[addr] = (value & 0xFF).to_u8
       end
     end
@@ -253,31 +324,46 @@ module Awsm::Runtime
     # Write i64 as 16-bit
     def write_i64_16(addr : UInt32, value : Int64) : Nil
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 2_u32, @data.size.to_u32) if addr + 2 > @data.size
-        IO::ByteFormat::LittleEndian.encode((value & 0xFFFF).to_i16, @data[addr, 2])
+        size = 2_u32
+        mem_size_u32 = @data.size.to_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, mem_size_u32) if end_addr < addr || end_addr > mem_size_u32
+        IO::ByteFormat::LittleEndian.encode((value & 0xFFFF).to_u16!.unsafe_as(Int16), @data[addr, 2])
       end
     end
 
     # Write i64 as 32-bit
     def write_i64_32(addr : UInt32, value : Int64) : Nil
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, @data.size.to_u32) if addr + 4 > @data.size
-        IO::ByteFormat::LittleEndian.encode((value & 0xFFFFFFFF).to_i32, @data[addr, 4])
+        size = 4_u32
+        mem_size_u32 = @data.size.to_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, mem_size_u32) if end_addr < addr || end_addr > mem_size_u32
+        IO::ByteFormat::LittleEndian.encode((value & 0xFFFFFFFF).to_u32!.unsafe_as(Int32), @data[addr, 4])
       end
     end
 
     # Read an f32 (little-endian)
     def read_f32(addr : UInt32) : Float32
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, @data.size.to_u32) if addr + 4 > @data.size
-        IO::ByteFormat::LittleEndian.decode(Float32, @data[addr, 4])
+        size = 4_u32
+        mem_size_u32 = @data.size.to_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, mem_size_u32) if end_addr < addr || end_addr > mem_size_u32
+
+        # Decode raw IEEE754 bits (do not perform numeric parsing)
+        bits = IO::ByteFormat::LittleEndian.decode(UInt32, @data[addr, 4])
+        bits.unsafe_as(Float32)
       end
     end
 
     # Write an f32 (little-endian)
     def write_f32(addr : UInt32, value : Float32) : Nil
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 4_u32, @data.size.to_u32) if addr + 4 > @data.size
+        size = 4_u32
+        mem_size_u32 = @data.size.to_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, mem_size_u32) if end_addr < addr || end_addr > mem_size_u32
         IO::ByteFormat::LittleEndian.encode(value, @data[addr, 4])
       end
     end
@@ -285,15 +371,24 @@ module Awsm::Runtime
     # Read an f64 (little-endian)
     def read_f64(addr : UInt32) : Float64
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 8_u32, @data.size.to_u32) if addr + 8 > @data.size
-        IO::ByteFormat::LittleEndian.decode(Float64, @data[addr, 8])
+        size = 8_u32
+        mem_size_u32 = @data.size.to_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, mem_size_u32) if end_addr < addr || end_addr > mem_size_u32
+
+        # Decode raw IEEE754 bits (do not perform numeric parsing)
+        bits = IO::ByteFormat::LittleEndian.decode(UInt64, @data[addr, 8])
+        bits.unsafe_as(Float64)
       end
     end
 
     # Write an f64 (little-endian)
     def write_f64(addr : UInt32, value : Float64) : Nil
       with_lock do
-        raise Error::MemoryAccessOutOfBounds.new(addr, 8_u32, @data.size.to_u32) if addr + 8 > @data.size
+        size = 8_u32
+        mem_size_u32 = @data.size.to_u32
+        end_addr = addr &+ size
+        raise Error::MemoryAccessOutOfBounds.new(addr, size, mem_size_u32) if end_addr < addr || end_addr > mem_size_u32
         IO::ByteFormat::LittleEndian.encode(value, @data[addr, 8])
       end
     end

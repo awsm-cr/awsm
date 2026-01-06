@@ -343,13 +343,66 @@ module Awsm::Component
         when Encoding::UTF8
           String.new(bytes)
         when Encoding::UTF16
-          # TODO: Implement UTF-16 decoding
-          raise "UTF-16 encoding not yet implemented"
+          decode_utf16(bytes)
         when Encoding::CompactUTF16
-          # TODO: Implement compact UTF-16 decoding
-          raise "Compact UTF-16 encoding not yet implemented"
+          # Compact UTF-16 (latin1+utf16): if ptr is 2-byte aligned, it's UTF-16;
+          # otherwise it's Latin-1 (1 byte per code point)
+          if ptr % 2 == 0
+            decode_utf16(bytes)
+          else
+            decode_latin1(bytes)
+          end
         else
           raise "Unknown encoding: #{@options.encoding}"
+        end
+      end
+
+      # Decode UTF-16LE bytes to a String
+      private def decode_utf16(bytes : Bytes) : String
+        return "" if bytes.empty?
+
+        # UTF-16 uses 2 bytes per code unit (minimum)
+        raise "Invalid UTF-16: odd byte count" if bytes.size.odd?
+
+        String.build do |io|
+          i = 0
+          while i < bytes.size
+            # Read little-endian 16-bit code unit
+            code_unit = bytes[i].to_u16 | (bytes[i + 1].to_u16 << 8)
+            i += 2
+
+            if code_unit >= 0xD800 && code_unit <= 0xDBFF
+              # High surrogate - must be followed by low surrogate
+              raise "Invalid UTF-16: truncated surrogate pair" if i + 2 > bytes.size
+
+              low_unit = bytes[i].to_u16 | (bytes[i + 1].to_u16 << 8)
+              i += 2
+
+              raise "Invalid UTF-16: invalid surrogate pair" unless low_unit >= 0xDC00 && low_unit <= 0xDFFF
+
+              # Decode surrogate pair to code point
+              # codepoint = 0x10000 + ((high - 0xD800) * 0x400) + (low - 0xDC00)
+              codepoint = 0x10000_u32 + ((code_unit.to_u32 - 0xD800) << 10) + (low_unit.to_u32 - 0xDC00)
+              io << codepoint.chr
+            elsif code_unit >= 0xDC00 && code_unit <= 0xDFFF
+              # Lone low surrogate is invalid
+              raise "Invalid UTF-16: unexpected low surrogate"
+            else
+              # BMP character
+              io << code_unit.chr
+            end
+          end
+        end
+      end
+
+      # Decode Latin-1 bytes to a String
+      private def decode_latin1(bytes : Bytes) : String
+        # Latin-1 is a subset of Unicode (U+0000 to U+00FF)
+        # Each byte maps directly to a code point
+        String.build do |io|
+          bytes.each do |byte|
+            io << byte.chr
+          end
         end
       end
 
@@ -470,26 +523,109 @@ module Awsm::Component
       # Lower a string to memory
       # Returns (ptr, len) tuple
       def lower_string(value : String) : {UInt32, UInt32}
-        bytes = case @options.encoding
-                when Encoding::UTF8
-                  value.to_slice
-                when Encoding::UTF16
-                  # TODO: Implement UTF-16 encoding
-                  raise "UTF-16 encoding not yet implemented"
-                when Encoding::CompactUTF16
-                  # TODO: Implement compact UTF-16 encoding
-                  raise "Compact UTF-16 encoding not yet implemented"
-                else
-                  raise "Unknown encoding: #{@options.encoding}"
-                end
+        case @options.encoding
+        when Encoding::UTF8
+          bytes = value.to_slice
+          ptr = allocate(bytes.size.to_u32, 1_u32)
+          bytes.each_with_index do |byte, i|
+            @memory[ptr + i] = byte
+          end
+          {ptr, bytes.size.to_u32}
+        when Encoding::UTF16
+          bytes = encode_utf16(value)
+          ptr = allocate(bytes.size.to_u32, 2_u32) # UTF-16 requires 2-byte alignment
+          bytes.each_with_index do |byte, i|
+            @memory[ptr + i] = byte
+          end
+          {ptr, bytes.size.to_u32}
+        when Encoding::CompactUTF16
+          # Compact UTF-16 (latin1+utf16): use Latin-1 if all chars fit in 0x00-0xFF,
+          # otherwise use UTF-16. Alignment signals which encoding is used.
+          if can_encode_latin1?(value)
+            bytes = encode_latin1(value)
+            # Use odd alignment to signal Latin-1
+            ptr = allocate(bytes.size.to_u32, 1_u32)
+            # Ensure odd address for Latin-1
+            ptr = ptr | 1_u32 if ptr % 2 == 0 && bytes.size > 0
+            bytes.each_with_index do |byte, i|
+              @memory[ptr + i] = byte
+            end
+            {ptr, bytes.size.to_u32}
+          else
+            bytes = encode_utf16(value)
+            ptr = allocate(bytes.size.to_u32, 2_u32) # Even alignment for UTF-16
+            bytes.each_with_index do |byte, i|
+              @memory[ptr + i] = byte
+            end
+            {ptr, bytes.size.to_u32}
+          end
+        else
+          raise "Unknown encoding: #{@options.encoding}"
+        end
+      end
 
-        # Allocate memory for string (requires realloc)
-        ptr = allocate(bytes.size.to_u32, 1_u32)
-        bytes.each_with_index do |byte, i|
-          @memory[ptr + i] = byte
+      # Check if string can be encoded as Latin-1 (all code points <= 0xFF)
+      private def can_encode_latin1?(value : String) : Bool
+        value.each_char do |char|
+          return false if char.ord > 0xFF
+        end
+        true
+      end
+
+      # Encode string as Latin-1 (1 byte per code point)
+      private def encode_latin1(value : String) : Bytes
+        bytes = Bytes.new(value.size)
+        value.each_char_with_index do |char, i|
+          bytes[i] = char.ord.to_u8
+        end
+        bytes
+      end
+
+      # Encode string as UTF-16LE
+      private def encode_utf16(value : String) : Bytes
+        # Calculate required size: count code units
+        code_units = 0
+        value.each_char do |char|
+          if char.ord > 0xFFFF
+            code_units += 2 # Surrogate pair
+          else
+            code_units += 1
+          end
         end
 
-        {ptr, bytes.size.to_u32}
+        bytes = Bytes.new(code_units * 2)
+        i = 0
+
+        value.each_char do |char|
+          codepoint = char.ord.to_u32
+
+          if codepoint > 0xFFFF
+            # Encode as surrogate pair
+            # high = 0xD800 + ((codepoint - 0x10000) >> 10)
+            # low = 0xDC00 + ((codepoint - 0x10000) & 0x3FF)
+            adjusted = codepoint - 0x10000
+            high = (0xD800 + (adjusted >> 10)).to_u16
+            low = (0xDC00 + (adjusted & 0x3FF)).to_u16
+
+            # Write high surrogate (little-endian)
+            bytes[i] = (high & 0xFF).to_u8
+            bytes[i + 1] = ((high >> 8) & 0xFF).to_u8
+            i += 2
+
+            # Write low surrogate (little-endian)
+            bytes[i] = (low & 0xFF).to_u8
+            bytes[i + 1] = ((low >> 8) & 0xFF).to_u8
+            i += 2
+          else
+            # BMP character
+            unit = codepoint.to_u16
+            bytes[i] = (unit & 0xFF).to_u8
+            bytes[i + 1] = ((unit >> 8) & 0xFF).to_u8
+            i += 2
+          end
+        end
+
+        bytes
       end
 
       # Lower a list to memory

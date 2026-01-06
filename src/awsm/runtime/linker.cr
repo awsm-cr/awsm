@@ -1,3 +1,5 @@
+require "json"
+
 module Awsm::Runtime
   # Linker - manages host imports for WASM modules
   # Allows registering host functions that can be imported by WASM modules
@@ -11,6 +13,22 @@ module Awsm::Runtime
       @imports = {} of String => Hash(String, ImportValue)
     end
 
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "imports" do
+          json.object do
+            @imports.each do |module_name, functions|
+              json.field module_name do
+                json.array do
+                  functions.each_key { |name| json.string(name) }
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+
     # Define a host function
     # Returns self for chaining
     def define_function(module_name : String, name : String, func_type : Types::FuncType, &block : Array(Value) -> Array(Value)) : self
@@ -18,6 +36,13 @@ module Awsm::Runtime
       callback = ->(args : Array(Value)) { block.call(args) }
       host_func = Store::HostFunction.new(func_type, callback)
       module_imports[name] = host_func
+      self
+    end
+
+    # Define an existing function instance (e.g., from another module's export)
+    def define_function(module_name : String, name : String, func : Store::FunctionInstance) : self
+      module_imports = @imports[module_name] ||= {} of String => ImportValue
+      module_imports[name] = func
       self
     end
 

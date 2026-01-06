@@ -1,3 +1,5 @@
+require "json"
+
 module Awsm::Binary
   # Binary reader for WASM binary format
   #
@@ -6,9 +8,17 @@ module Awsm::Binary
   class Reader
     getter io : IO
     getter position : Int64
+    getter filename : String?
 
-    def initialize(@io : IO)
+    def initialize(@io : IO, @filename : String? = nil)
       @position = 0_i64
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "filename", @filename
+        json.field "position", @position
+      end
     end
 
     # Read a single byte
@@ -22,8 +32,19 @@ module Awsm::Binary
     # Read exactly n bytes
     def read_bytes(n : Int32) : Bytes
       bytes = Bytes.new(n)
-      bytes_read = @io.read(bytes)
-      raise Error::UnexpectedEnd.new("bytes") if bytes_read != n
+
+      offset = 0
+      while offset < n
+        # Read into the remaining slice
+        read_n = @io.read(bytes[offset, n - offset])
+
+        # `IO#read` returns 0 at EOF for many IOs; treat as short read/EOF
+        break if read_n == 0
+
+        offset += read_n
+      end
+
+      raise Error::UnexpectedEnd.new("bytes") if offset != n
       @position += n
       bytes
     end
@@ -168,8 +189,16 @@ module Awsm::Binary
     end
 
     # Check if we've reached the end of input
+    #
+    # Some IO wrappers used during binary parsing (e.g. size-limited section readers)
+    # may not support `#peek`. In that case, treat EOF as unknown/false and rely on
+    # higher-level bounds checks and section sizing.
     def eof? : Bool
-      @io.peek.try(&.empty?) || false
+      if @io.responds_to?(:peek)
+        @io.peek.try(&.empty?) || false
+      else
+        false
+      end
     end
 
     # Skip n bytes
@@ -179,13 +208,16 @@ module Awsm::Binary
     end
 
     private def update_position
-      # LEB128 reading updates the IO position but not our position tracker
-      # We need to sync them
-      if @io.responds_to?(:pos)
-        @position = @io.pos.to_i64
-      else
-        # If the IO doesn't support pos, we can't track accurately
-        # This is fine for most cases as we mainly use position for error reporting
+      # LEB128 reading updates the IO position but not our position tracker.
+      # We need to sync them, but only if the underlying IO supports `#pos` AND
+      # calling it is safe (some IO wrappers define `#pos` but raise at runtime).
+      begin
+        if @io.responds_to?(:pos)
+          @position = @io.pos.to_i64
+        end
+      rescue
+        # If the IO doesn't support pos (or can't report it), we can't track accurately.
+        # This is fine for most cases as we mainly use position for error reporting.
       end
     end
   end

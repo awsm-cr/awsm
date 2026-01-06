@@ -73,7 +73,8 @@ module Awsm::WASI::Preview2
     getter env : Hash(String, String)
     getter initial_cwd : String?
     getter vfs : VFS::FileSystem
-    getter vsock : VSock::Provider
+    getter tcp_network : VSock::TCP::Network
+    getter udp_network : VSock::UDP::Network
     getter filesystem : WASI::ResourceTable(Interfaces::Filesystem::FileDescriptor)
     getter preopens : Array(Interfaces::Filesystem::PreopenedDirectory)
 
@@ -85,13 +86,15 @@ module Awsm::WASI::Preview2
       stderr : ::IO = STDERR,
       @initial_cwd : String? = nil,
       vfs : VFS::FileSystem? = nil,
-      vsock : VSock::Provider? = nil,
+      tcp_network : VSock::TCP::Network? = nil,
+      udp_network : VSock::UDP::Network? = nil,
     )
       # Initialize VFS (default to local filesystem)
       @vfs = vfs || VFS.local
 
-      # Initialize VSock (default to system sockets)
-      @vsock = vsock || VSock.system
+      # Initialize socket networks (default to system sockets)
+      @tcp_network = tcp_network || VSock::TCP.system
+      @udp_network = udp_network || VSock::UDP.system
 
       # Initialize resource tables
       @input_streams = WASI::ResourceTable(Interfaces::IO::InputStream).new
@@ -362,7 +365,8 @@ module Awsm::WASI::Preview2
       @stderr : ::IO = STDERR
       @initial_cwd : String? = nil
       @vfs : VFS::FileSystem? = nil
-      @vsock : VSock::Provider? = nil
+      @tcp_network : VSock::TCP::Network? = nil
+      @udp_network : VSock::UDP::Network? = nil
 
       def args(args : Array(String)) : self
         @args = args
@@ -424,21 +428,36 @@ module Awsm::WASI::Preview2
         self
       end
 
-      # Set VSock provider (defaults to system sockets)
-      def vsock(provider : VSock::Provider) : self
-        @vsock = provider
+      # Set TCP network
+      def tcp(network : VSock::TCP::Network) : self
+        @tcp_network = network
+        self
+      end
+
+      # Set UDP network
+      def udp(network : VSock::UDP::Network) : self
+        @udp_network = network
         self
       end
 
       # Use system sockets (default)
-      def system_vsock : self
-        @vsock = VSock.system
+      def system_sockets : self
+        @tcp_network = VSock::TCP.system
+        @udp_network = VSock::UDP.system
         self
       end
 
       # Use in-memory sockets (isolated, safe for testing)
-      def memory_vsock : self
-        @vsock = VSock.memory
+      def memory_sockets : self
+        @tcp_network = VSock::TCP.memory
+        @udp_network = VSock::UDP.memory
+        self
+      end
+
+      # Use in-memory sockets with shared gateway
+      def memory_sockets(gateway : VSock::Memory::Gateway) : self
+        @tcp_network = VSock::TCP.memory(gateway)
+        @udp_network = VSock::UDP.memory(gateway)
         self
       end
 
@@ -451,7 +470,8 @@ module Awsm::WASI::Preview2
           stderr: @stderr,
           initial_cwd: @initial_cwd,
           vfs: @vfs,
-          vsock: @vsock
+          tcp_network: @tcp_network,
+          udp_network: @udp_network
         )
       end
     end
