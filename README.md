@@ -17,7 +17,7 @@ A pretty awsm pure-Crystal WebAssembly 3.0 & WASI 0.3 runner with a multi-tier s
 | [`awsm-wast`](https://github.com/awsm-cr/awsm-wast) | Spec test script (`.wast`) AST and parser |
 | [`awsm-validator`](https://github.com/awsm-cr/awsm-validator) | Static WebAssembly 3.0 module validator |
 | [`awsm-jit`](https://github.com/awsm-cr/awsm-jit) | Multi-tier (`Baseline` → `Optimized`) Fiber-cooperative JIT compiler (`aarch64` & `x86_64`) |
-| [`awsm-runtime`](https://github.com/awsm-cr/awsm-runtime) | Core execution engine (`Store`, `Memory`, `GCHeap`, `FlatVM`, SIMD, v3/GC, `Linker`) |
+| [`awsm-runtime`](https://github.com/awsm-cr/awsm-runtime) | Core 100% JIT-only execution engine (`Store`, `Memory`, `GCHeap`, `Linker`, `ModuleInstance`, `ExecutionLimits`) |
 | [`awsm-wit`](https://github.com/awsm-cr/awsm-wit) | Standalone WIT 0.2 & 0.3 lexer, AST, parser, and printer |
 | [`awsm-component-ast`](https://github.com/awsm-cr/awsm-component-ast) | Component Model AST and type definitions |
 | [`awsm-component-wasm`](https://github.com/awsm-cr/awsm-component-wasm) | Component Model binary decoder and encoder |
@@ -189,7 +189,7 @@ spec/
 └── conformance/
     └── wasm_core/        # Upstream WebAssembly/spec .wast conformance runner
 
-benchmarks/               # Native JIT & FlatVM benchmark suite
+benchmarks/               # Native multi-tier JIT benchmark suite
 examples/                 # Example WASM/WAT/WIT programs
 ```
 

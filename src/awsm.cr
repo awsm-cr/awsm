@@ -32,6 +32,23 @@ require "awsm-component-runtime"
 require "awsm-wasi"
 require "./awsm/engine"
 
+# Root namespace for AWSM, a composable WebAssembly 3.0 & WASI 0.3 runtime
+# implemented in pure Crystal.
+#
+# Requiring `"awsm"` loads the full ecosystem of AWSM shards (AST, binary/text
+# codecs, validator, JIT, core runtime, Component Model, WIT, and WASI) along
+# with the high-level `Awsm::Engine` façade.
+#
+# ```
+# require "awsm"
+#
+# engine = Awsm::Engine.new
+# mod = engine.load_wat("(module (func (export \"add\") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add))")
+# instance = engine.instantiate(mod) { |_linker| }
+# result = instance.call("add", 2, 3)
+# puts result.try(&.as_i32) # => 5
+# ```
 module Awsm
+  # Semantic version of the `awsm` meta-shard.
   VERSION = "0.1.0"
 end
