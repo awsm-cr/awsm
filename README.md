@@ -123,79 +123,9 @@ end
 instance.call("_start")
 ```
 
-### As a WebAssembly Compiler / Toolchain
+### Command-Line Interface
 
-The standalone CLI binary lives in [`awsm-cli`](https://github.com/awsm-cr/awsm-cli):
-
-#### Running WebAssembly Programs
-
-```bash
-# Run a WASM module (auto-detects core module or component)
-awsm run -i program.wasm
-
-# Pass arguments to the program
-awsm run -i program.wasm arg1 arg2 arg3
-
-# Set environment variables
-awsm run -i program.wasm --env DEBUG=1 --env PATH=/usr/bin
-
-# Preopen directories for filesystem access
-awsm run -i program.wasm --dir /tmp --dir /app/data
-
-# Verbose output for debugging
-awsm run -i program.wasm -v
-```
-
-#### Converting Between Binary and Text Formats
-
-```bash
-# Disassemble: Convert WASM binary to WAT text format
-awsm disassemble -i module.wasm -o module.wat
-
-# Assemble: Convert WAT text to WASM binary
-awsm assemble -i module.wat -o module.wasm
-```
-
-#### Validating and Inspecting Modules
-
-```bash
-# Parse and re-encode a module (validates round-trip)
-awsm compile -i module.wasm -o module_copy.wasm
-
-# Inspect a component's structure
-awsm inspect -i component.wasm
-
-# Validate a component
-awsm validate -i component.wasm
-```
-
-#### Working with Components
-
-```bash
-# Wrap a core WASM module in a component
-awsm component-new -i module.wasm -o component.wasm
-
-# Parse a component binary
-awsm parse-component -i component.wasm
-
-# Parse a WIT (WebAssembly Interface Types) file
-awsm parse-wit -i interface.wit -o formatted.wit
-```
-
-#### Controlling Log Output
-
-AWSM uses Crystal's `Log` framework (routed via `Logit`). Control output verbosity:
-
-```bash
-# Show only errors
-LOG_LEVEL=ERROR awsm run -i program.wasm
-
-# Show info and errors (default)
-LOG_LEVEL=INFO awsm run -i program.wasm
-
-# Show debug output (equivalent to -v flag)
-LOG_LEVEL=DEBUG awsm run -i program.wasm
-```
+For the standalone `awsm` CLI tool (running modules/components, assembling/disassembling WAT/WASM, inspecting, validating, and parsing WIT), see [`awsm-cli`](https://github.com/awsm-cr/awsm-cli).
 
 ## Development
 
@@ -263,29 +193,7 @@ benchmarks/               # Native JIT & FlatVM benchmark suite
 examples/                 # Example WASM/WAT/WIT programs
 ```
 
-### Running Examples
-
-The project includes example WASM files for testing (using `awsm` from [`awsm-cli`](https://github.com/awsm-cr/awsm-cli)):
-
-```bash
-# Run a simple example
-awsm run -i examples/preview1/hello.wasm
-
-# Run with WASI filesystem access
-awsm run -i examples/preview1/cat.wasm --dir /tmp file.txt
-```
-
 ### Debugging
-
-Enable verbose logging to debug issues:
-
-```bash
-# Set log level to debug
-LOG_LEVEL=DEBUG awsm run -i program.wasm
-
-# Or use the -v flag
-awsm run -i program.wasm -v
-```
 
 For development debugging, you can add `pp` (pretty print) statements in the code:
 
