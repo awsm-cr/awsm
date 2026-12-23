@@ -30,7 +30,6 @@ require "awsm-component-wasm"
 require "awsm-component-validator"
 require "awsm-component-runtime"
 require "awsm-wasi"
-require "./awsm/component"
 require "./awsm/engine"
 
 module Awsm
