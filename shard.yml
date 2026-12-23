@@ -7,15 +7,35 @@ authors:
 crystal: '>= 1.18.2'
 
 dependencies:
-  vfs:
-    path: ../vfs
-  vsock:
-    path: ../vsock
+  awsm-ast:
+    github: awsm-cr/awsm-ast
+  awsm-asm:
+    github: awsm-cr/awsm-asm
+  awsm-wasm:
+    github: awsm-cr/awsm-wasm
+  awsm-wat:
+    github: awsm-cr/awsm-wat
+  awsm-wast:
+    github: awsm-cr/awsm-wast
+  awsm-validator:
+    github: awsm-cr/awsm-validator
+  awsm-jit:
+    github: awsm-cr/awsm-jit
+  awsm-runtime:
+    github: awsm-cr/awsm-runtime
+  awsm-wit:
+    github: awsm-cr/awsm-wit
+  awsm-component-ast:
+    github: awsm-cr/awsm-component-ast
+  awsm-component-wasm:
+    github: awsm-cr/awsm-component-wasm
+  awsm-component-validator:
+    github: awsm-cr/awsm-component-validator
+  awsm-component-runtime:
+    github: awsm-cr/awsm-component-runtime
+  awsm-wasi:
+    github: awsm-cr/awsm-wasi
   logit:
     github: watzon/logit
-
-targets:
-  awsm:
-    main: src/cli_main.cr
 
 license: MIT

@@ -1,7 +1,7 @@
 require "../../spec_helper"
 require "json"
 require "file_utils"
-require "../../../src/awsm/script"
+require "awsm-wast"
 
 # Some upstream core tests (e.g. `binary-leb128.wast`) primarily exercise the *validator/parser*
 # via `assert_malformed` and intentionally malformed binaries. The current runner focuses on
@@ -36,9 +36,9 @@ SKIP_WAST_SOURCES = {
   "ref_as_non_null.wast",      # ref.as_non_null proposal / typed refs
   "ref_is_null.wast",          # typed refs (ref null $t)
   "ref_null.wast",             # anyref/exnref/typed ref.null forms
-  "return_call.wast",          # tail-call (return_call) proposal
-  "return_call_indirect.wast", # tail-call (return_call_indirect) proposal
-  "return_call_ref.wast",      # tail-call / typed refs (return_call_ref, call_ref)
+  "return_call_indirect.wast", # named table resolution in return_call_indirect
+  "return_call_ref.wast",      # typed refs (return_call_ref, call_ref)
+  "simd_memory-multi.wast",    # named memory resolution in v128.load*_lane
   "type-canon.wast",           # GC proposal (rec type groups)
   "type-equivalence.wast",     # GC proposal (rec type groups, typed refs)
   "type-rec.wast",             # GC proposal (rec type groups, typed refs)
@@ -81,11 +81,11 @@ module Awsm::Conformance
   module WasmCore
     SPEC_REPO_URL = "https://github.com/WebAssembly/spec.git"
 
-    CACHE_DIR         = "spec/conformance/wasm_core/upstream/cache"
-    REPOS_DIR         = "#{CACHE_DIR}/repos"
-    CONVERTED_DIR     = "#{CACHE_DIR}/converted"
-    # Run all core tests by default (skipped tests are handled by SKIP_WAST_SOURCES)
-    DEFAULT_TEST_GLOB = "test/core/*.wast"
+    CACHE_DIR     = "spec/conformance/wasm_core/upstream/cache"
+    REPOS_DIR     = "#{CACHE_DIR}/repos"
+    CONVERTED_DIR = "#{CACHE_DIR}/converted"
+    # Run all core, SIMD, and Relaxed SIMD tests by default (skipped tests are handled by SKIP_WAST_SOURCES)
+    DEFAULT_TEST_GLOB = "test/core/{,simd/,relaxed-simd/}*.wast"
 
     struct RunnerConfig
       getter json_path : String?
@@ -457,21 +457,21 @@ module Awsm::Conformance
 
         repo_path = "#{REPOS_DIR}/webassembly-spec"
         if !Dir.exists?(repo_path)
-          sh!("git", ["clone", "--depth", "1", SPEC_REPO_URL, repo_path], chdir: REPOS_DIR)
+          sh!("git", ["clone", "--depth", "1", SPEC_REPO_URL, "webassembly-spec"], chdir: REPOS_DIR)
         else
           unless Dir.exists?("#{repo_path}/.git")
             if @config.verbose
               STDERR.puts "Existing spec repo path is not a git checkout; deleting and recloning: #{repo_path}"
             end
             FileUtils.rm_rf(repo_path)
-            sh!("git", ["clone", "--depth", "1", SPEC_REPO_URL, repo_path], chdir: REPOS_DIR)
+            sh!("git", ["clone", "--depth", "1", SPEC_REPO_URL, "webassembly-spec"], chdir: REPOS_DIR)
           end
         end
 
         if ref = @config.spec_ref
           sh!("git", ["fetch", "--tags", "--prune", "origin"], chdir: repo_path)
           sh!("git", ["checkout", "--force", ref], chdir: repo_path)
-        else
+        elsif ENV["AWSM_WASM_SPEC_OFFLINE"]? != "1"
           sh!("git", ["fetch", "--prune", "origin"], chdir: repo_path)
           sh!("git", ["reset", "--hard", "origin/HEAD"], chdir: repo_path)
         end
@@ -1297,11 +1297,11 @@ module Awsm::Conformance
         json_path: nil,
         strict: false,
         verbose: false,
-        auto_fetch: true,
+        auto_fetch: ENV["AWSM_WASM_SPEC_AUTO_FETCH"]? == "1",
         spec_ref: nil,
         # Change this glob to run specific tests during development
         # test_glob: "test/core/i{32,64}.wast"  # DEBUG: testing integer tests
-        test_glob: DEFAULT_TEST_GLOB  # Full test suite
+        test_glob: DEFAULT_TEST_GLOB # Full test suite
       )
     end
   end

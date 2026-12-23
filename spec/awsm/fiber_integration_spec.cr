@@ -51,7 +51,7 @@ describe "Fiber Integration" do
       # Spawn multiple fibers that call the host function
       # If host functions properly yield, all fibers will complete
       # even though each one "blocks" for 1ms
-      start_time = Time.monotonic
+      start_time = Time.instant
       done = Channel(Nil).new
       (1..10).each do |i|
         spawn do
@@ -63,7 +63,7 @@ describe "Fiber Integration" do
 
       # Wait for all fibers to complete
       10.times { done.receive }
-      end_time = Time.monotonic
+      end_time = Time.instant
 
       # All 10 fibers should have completed
       counter.get.should eq(10)

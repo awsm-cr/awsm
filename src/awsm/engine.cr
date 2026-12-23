@@ -1,11 +1,8 @@
-require "./ast/module"
-require "./binary/parser"
-require "./text/parser"
-require "./runtime/store"
-require "./runtime/linker"
-require "./runtime/instance"
-require "./wasi/preview1/context"
-require "./wasi/preview2/context"
+require "awsm-ast"
+require "awsm-wasm"
+require "awsm-wat"
+require "awsm-runtime"
+require "awsm-wasi"
 
 module Awsm
   # High-level engine for WebAssembly execution
