@@ -1,0 +1,57 @@
+require "awsm-component-runtime"
+require "awsm-wasi"
+
+module Awsm
+  class Engine
+    # The definitions components are linked with: all of WASI 0.2 and 0.3. Add
+    # your own to let components import them.
+    getter component_linker : Component::Linker do
+      Component::Linker.new.tap do |linker|
+        WASI::Preview2.link(linker)
+        WASI::Preview3.link(linker)
+      end
+    end
+
+    # Exports of the `wasi:cli/command` worlds, newest first.
+    private RUN = {"wasi:cli/run@#{WASI::Preview3::VERSION}#run", "wasi:cli/run@#{WASI::Preview2::VERSION}#run"}
+
+    # Decodes and validates a component. It can be run any number of times.
+    # Raises `Error::ParseError` or `Error::ValidationError`.
+    def load_component(bytes : Bytes) : Component::CompiledComponent
+      Component.load(bytes)
+    end
+
+    # Yields a WASI configuration that grants nothing, then runs *component*.
+    #
+    # ```
+    # component = engine.load_component(File.read("tool.wasm").to_slice)
+    # exit_code = engine.run_component(component) do |config|
+    #   config.args = ["tool", "--verbose"]
+    #   config.stdout = STDOUT
+    # end
+    # ```
+    def run_component(component : Component::CompiledComponent, & : WASI::Config ->) : Int32
+      config = WASI::Config.new
+      yield config
+      run_component(component, config)
+    end
+
+    # Runs a component of the `wasi:cli/command` world and returns its exit code.
+    # Raises `Component::LinkError` if an import is missing or it has no `run` function.
+    def run_component(component : Component::CompiledComponent, config : WASI::Config) : Int32
+      store = Component::Store.new(@limits)
+      host = store.attach(WASI::Host.new(config))
+      begin
+        instance = component_linker.instantiate(store, component)
+        name = RUN.find { |export| instance.func?(export) }
+        raise Component::LinkError.new("component does not export wasi:cli/run") unless name
+        instance.call(name).as(Component::Values::Result).ok? ? 0 : 1
+      rescue exit : WASI::Exit
+        exit.code.to_i32!
+      ensure
+        host.close
+        store.close
+      end
+    end
+  end
+end

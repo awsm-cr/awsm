@@ -6,9 +6,11 @@ require "awsm-runtime"
 require "awsm-wasi"
 require "./engine/module_cache"
 require "./engine/instance"
+require "./engine/components"
 
 module Awsm
-  # Loads, validates and instantiates core WebAssembly modules.
+  # Loads, validates and instantiates core WebAssembly modules, and runs
+  # components.
   #
   # Modules are validated when loaded, and loading the same source again returns
   # the same `AST::Module`; treat it as read-only. An engine may be shared
