@@ -1,16 +1,16 @@
 require "awsm-component-runtime"
 require "awsm-wasi"
+require "awsm-wasi-http"
 
 module Awsm
   class Engine
-    # The definitions components are linked with: all of WASI 0.2 and 0.3. Add
-    # your own to let components import them.
-    getter component_linker : Component::Linker do
-      Component::Linker.new.tap do |linker|
-        WASI::Preview2.link(linker)
-        WASI::Preview3.link(linker)
-      end
-    end
+    # The definitions components are linked with: all of WASI 0.2 and 0.3,
+    # including `wasi:http`. Add your own to let components import them.
+    getter component_linker : Component::Linker = Component::Linker.new.tap { |linker|
+      WASI::Preview2.link(linker)
+      WASI::Preview3.link(linker)
+      WASI::HTTP.link(linker)
+    }
 
     # Exports of the `wasi:cli/command` worlds, newest first.
     private RUN = {"wasi:cli/run@#{WASI::Preview3::VERSION}#run", "wasi:cli/run@#{WASI::Preview2::VERSION}#run"}
@@ -37,10 +37,12 @@ module Awsm
     end
 
     # Runs a component of the `wasi:cli/command` world and returns its exit code.
+    # *http* sends its HTTP requests, which are denied without one.
     # Raises `Component::LinkError` if an import is missing or it has no `run` function.
-    def run_component(component : Component::CompiledComponent, config : WASI::Config) : Int32
+    def run_component(component : Component::CompiledComponent, config : WASI::Config, http : WASI::HTTP::Client? = nil) : Int32
       store = Component::Store.new(@limits)
       host = store.attach(WASI::Host.new(config))
+      store.attach(WASI::HTTP::Access.new(http))
       begin
         instance = component_linker.instantiate(store, component)
         name = RUN.find { |export| instance.func?(export) }
@@ -52,6 +54,18 @@ module Awsm
         host.close
         store.close
       end
+    end
+
+    # Answers HTTP requests with a component of the `wasi:http/service` or
+    # `wasi:http/proxy` world.
+    #
+    # ```
+    # handler = engine.http_handler(engine.load_component(bytes))
+    # listener = VSock::TCP.system.server.new("127.0.0.1", 8080)
+    # Awsm::WASI::HTTP::Server.new(listener) { |request| handler.call(request) }.listen
+    # ```
+    def http_handler(component : Component::CompiledComponent, config : WASI::Config = WASI::Config.new, http : WASI::HTTP::Client? = nil) : WASI::HTTP::ComponentHandler
+      WASI::HTTP::ComponentHandler.new(component_linker, component, config, http, @limits)
     end
   end
 end

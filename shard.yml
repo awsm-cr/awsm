@@ -35,5 +35,7 @@ dependencies:
     github: awsm-cr/awsm-component-runtime
   awsm-wasi:
     github: awsm-cr/awsm-wasi
+  awsm-wasi-http:
+    github: awsm-cr/awsm-wasi-http
 
 license: MIT

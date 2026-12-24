@@ -15,6 +15,7 @@
 # - `awsm-component-validator`: Component Model validator
 # - `awsm-component-runtime`: Canonical ABI, AsyncRuntime, ComponentInstance & Linker
 # - `awsm-wasi`: Virtualized WASI Preview 1, 2 & 3 (vfs + vsock)
+# - `awsm-wasi-http`: `wasi:http` 0.2 & 0.3, with a sandboxed client and a server
 
 require "awsm-ast"
 require "awsm-asm"
@@ -30,6 +31,7 @@ require "awsm-component-wasm"
 require "awsm-component-validator"
 require "awsm-component-runtime"
 require "awsm-wasi"
+require "awsm-wasi-http"
 require "./awsm/engine"
 
 # Root namespace for AWSM, a composable WebAssembly 3.0 & WASI 0.3 runtime
