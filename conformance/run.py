@@ -9,11 +9,16 @@ entries, so the list can only shrink. An empty list means 100% coverage.
 
 Needs `wasm-tools` on PATH (or WASM_TOOLS). The suite is pinned in SPEC_REF.
 """
-import argparse, collections, concurrent.futures as cf, json, os, shutil, subprocess, sys
+import argparse, collections, concurrent.futures as cf, contextlib, fcntl, json, os, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPEC_REF = "7296ef2a49f97948933a429d754ef3beb4a132ac"
 
 def sh(*a, **k): return subprocess.run(a, check=True, **k)
+
+@contextlib.contextmanager
+def locked(work):
+    with open(os.path.join(work, ".lock"), "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX); yield
 
 def fetch(work):
     d = os.path.join(work, "spec")
@@ -22,7 +27,9 @@ def fetch(work):
         sh("git", "-C", d, "remote", "add", "origin", "https://github.com/WebAssembly/spec.git")
     if subprocess.run(["git", "-C", d, "cat-file", "-e", SPEC_REF], stderr=subprocess.DEVNULL).returncode:
         sh("git", "-C", d, "fetch", "-q", "--depth", "1", "origin", SPEC_REF)
-    sh("git", "-C", d, "checkout", "-q", "--force", SPEC_REF)
+    head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode().strip()
+    if head != SPEC_REF or not os.path.isdir(os.path.join(d, "test", "core")):
+        sh("git", "-C", d, "checkout", "-q", "--force", SPEC_REF)
     return os.path.join(d, "test", "core")
 
 def convert(core, work, tools):
@@ -84,8 +91,10 @@ def main():
     a.add_argument("-v", action="store_true", help="print each failure")
     o = a.parse_args(); known_path = o.known or os.path.join(HERE, f"known_failures_{o.mode}.txt")
     tools = os.environ.get("WASM_TOOLS") or shutil.which("wasm-tools") or sys.exit("wasm-tools not found")
-    os.makedirs(o.work, exist_ok=True); files = convert(fetch(o.work), o.work, tools)
-    if o.mode == "text": print_wat(files, tools)
+    os.makedirs(o.work, exist_ok=True); 
+    with locked(o.work):
+        files = convert(fetch(o.work), o.work, tools)
+        if o.mode == "text": print_wat(files, tools)
     if o.filter: files = {k: v for k, v in files.items() if o.filter in k}
     only = set(filter(None, o.only.split(",")))
     tot = collections.Counter(); bad = collections.Counter(); got = set(); clean = 0; n = 0; reasons = collections.Counter()
