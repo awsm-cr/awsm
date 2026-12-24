@@ -1,6 +1,6 @@
 # Executes one converted testsuite script and prints a result line per command.
 # Driven by run.py, which fails any command that prints no line.
-require "awsm"
+require "../src/awsm"
 require "json"
 include Awsm
 alias V = Awsm::Runtime::Value

@@ -27,11 +27,12 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            tools: x86_64-linux
+            platform: x86_64-linux
           - os: ubuntu-24.04-arm
-            tools: aarch64-linux
+            platform: aarch64-linux
     env:
       WASM_TOOLS_VERSION: 1.264.0
+      WASMTIME_VERSION: 52.0.1
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,11 +46,15 @@ jobs:
       - uses: crystal-lang/install-crystal@v1
         with:
           crystal: latest
-      - name: Install wasm-tools
+      - name: Install wasm-tools and wasmtime
         run: |
-          name=wasm-tools-$WASM_TOOLS_VERSION-${{ matrix.tools }}
-          curl -sSfL "https://github.com/bytecodealliance/wasm-tools/releases/download/v$WASM_TOOLS_VERSION/$name.tar.gz" | tar xz -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+          releases=https://github.com/bytecodealliance
+          tools=wasm-tools-$WASM_TOOLS_VERSION-${{ matrix.platform }}
+          curl -sSfL "$releases/wasm-tools/releases/download/v$WASM_TOOLS_VERSION/$tools.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          wasmtime=wasmtime-v$WASMTIME_VERSION-${{ matrix.platform }}
+          curl -sSfL "$releases/wasmtime/releases/download/v$WASMTIME_VERSION/$wasmtime.tar.xz" | tar xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$tools" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/$wasmtime" >> "$GITHUB_PATH"
       - run: shards install
         working-directory: awsm
       - name: Use the shard under test
@@ -61,13 +66,16 @@ jobs:
           test -e "lib/$SHARD"
           rm -rf "lib/$SHARD"
           ln -s "$GITHUB_WORKSPACE/shard" "lib/$SHARD"
-      - run: crystal build --release conformance/wast_runner.cr -o wast_runner
+      - name: Build
         working-directory: awsm
+        run: |
+          crystal build --release conformance/wast_runner.cr -o wast_runner
+          crystal build --release conformance/differential.cr -o differential
       - uses: actions/cache@v4
         with:
           path: awsm/conformance/.work
           key: testsuite-${{ env.WASM_TOOLS_VERSION }}-${{ hashFiles('awsm/conformance/run.py') }}
-      - name: Run every mode
+      - name: Run the testsuite in every mode
         working-directory: awsm
         run: |
           status=0
@@ -77,3 +85,8 @@ jobs:
             echo "::endgroup::"
           done
           exit $status
+      - name: Compare random modules with wasmtime
+        if: success() || failure()
+        working-directory: awsm
+        # Different modules every time. The log has the seed to repeat a run with.
+        run: python3 conformance/differential.py ./differential --seed ${{ github.run_number }}0000
