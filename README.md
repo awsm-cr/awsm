@@ -57,88 +57,76 @@ Optional standalone shards for HTTP, codegen, component composition, binary opti
 
 ## Usage
 
-### As a WebAssembly + WASI Runtime
+### Running a WASI program
 
-AWSM provides a high-level `Engine` API for loading and executing WebAssembly modules with automatic WASI integration:
+`Awsm::Engine` loads, validates and instantiates modules. A WASI guest starts with nothing: no arguments, environment, files or network, and its output is discarded. Grant what it needs:
 
 ```crystal
 require "awsm"
 
-# Create an engine instance
 engine = Awsm::Engine.new
 
-# Load a WebAssembly module from a file
+# Also: engine.load_bytes(bytes) and engine.load_wat(text)
 mod = engine.load_file("program.wasm")
 
-# Or load from bytes
-bytes = File.read("program.wasm").to_slice
-mod = engine.load_bytes(bytes)
-
-# Or load from WAT (WebAssembly Text) format
-wat_code = File.read("program.wat")
-mod = engine.load_wat(wat_code)
-
-# Instantiate with WASI support (auto-detects Preview 1 or Preview 2)
 instance = engine.instantiate_wasi(mod) do |config|
-  # Configure command-line arguments
-  config.args(["arg1", "arg2"])
+  # The first argument is the program's own name.
+  config.args = ["program", "--verbose"]
+  config.env["DEBUG"] = "1"
 
-  # Set environment variables
-  config.env({"DEBUG" => "1", "PATH" => "/usr/bin"})
+  config.stdin = STDIN
+  config.stdout = STDOUT
+  config.stderr = STDERR
 
-  # Or inherit environment from host
-  config.inherit_env
-
-  # Configure stdio
-  config.stdin(STDIN)
-  config.stdout(STDOUT)
-  config.stderr(STDERR)
-
-  # Add preopened directories (for filesystem access)
-  config.preopen("/tmp")
-  config.preopen("/app/data", "/host/path/to/data") # guest_path, host_path
-
-  # Use custom VFS (Virtual File System)
-  config.vfs(VFS.memory) # Isolated in-memory filesystem
-
-  # Use virtualized in-memory networking (VSock)
-  config.memory_sockets # Or config.system_sockets / config.tcp(...) / config.udp(...)
+  # A host directory, and one that only exists in memory.
+  config.preopen("/data", host: "./data", read_only: true)
+  config.preopen("/scratch", vfs: VFS.memory)
 end
 
-# Run the module's entry point (_start or main)
 exit_code = instance.run
-puts "Program exited with code: #{exit_code}"
-
-# Or call a specific exported function
-result = instance.call("add", 5, 3)
-puts "Result: #{result}"
+puts "exit code: #{exit_code}"
 ```
 
-#### Manual Import Configuration
-
-For modules without WASI, you can manually configure imports:
+### Calling functions and defining imports
 
 ```crystal
+require "awsm"
+
+engine = Awsm::Engine.new
+mod = engine.load_wat(<<-WAT)
+  (module
+    (import "env" "log" (func (param i32)))
+    (import "env" "memory" (memory 1))
+    (import "env" "offset" (global i32))
+    (func (param i32 i32) (result i32)
+      global.get 0
+      call 0
+      local.get 0
+      local.get 1
+      i32.add)
+    (export "add" (func 1)))
+  WAT
+
+i32 = Awsm::Types::ValueType::I32
+memory = Awsm::Runtime::Memory.new(Awsm::Types::Limits.new(1_u32))
+offset = Awsm::Runtime::Store::GlobalInstance.new(Awsm::Types::GlobalType.new(i32, false), Awsm::Value.i32(42))
+log_type = Awsm::Types::FuncType.new(Awsm::Types::ResultType.new([i32]), Awsm::Types::ResultType.empty)
+
 instance = engine.instantiate(mod) do |linker|
-  # Define a host function
-  linker.function("env", "log", FuncType.new([ValueType::I32], [] of ValueType)) do |args|
-    value = args[0].as_i32
-    puts "Log from WASM: #{value}"
-    [] of Runtime::Value
+  linker.define_function("env", "log", log_type) do |args|
+    puts "guest: #{args[0].as_i32}"
+    [] of Awsm::Value
   end
-
-  # Import memory
-  memory = Runtime::Memory.new(Runtime::MemoryType.new(Limits.new(1_u32, nil)))
-  linker.memory("env", "memory", memory)
-
-  # Import global
-  global = Runtime::Global.new(Runtime::GlobalType.new(ValueType::I32, false), Runtime::Value.i32(42))
-  linker.global("env", "answer", global)
+  linker.define_memory("env", "memory", memory)
+  linker.define_global("env", "offset", offset)
 end
 
-# Call exported functions
-instance.call("_start")
+puts instance.call("add", 5, 3).first.as_i32
 ```
+
+A trapping guest raises a subclass of `Awsm::Error::Trap`. Pass `Awsm::Runtime::ExecutionLimits` to `Awsm::Engine.new` to limit instructions, call depth and memory.
+
+More programs are in [`examples/`](examples).
 
 ### Command-Line Interface
 
@@ -199,7 +187,8 @@ crystal tool format
 src/
 ├── awsm.cr               # Umbrella meta-shard composing all awsm-cr/* shards
 └── awsm/
-    └── engine.cr         # High-level Engine, WASIConfig, and Instance API
+    ├── engine.cr         # Loads and instantiates modules
+    └── engine/           # Instance and module cache
 
 spec/
 ├── awsm/                 # Integration & external toolchain validation specs
@@ -208,15 +197,6 @@ spec/
 
 benchmarks/               # Native multi-tier JIT benchmark suite
 examples/                 # Example WASM/WAT/WIT programs
-```
-
-### Debugging
-
-For development debugging, you can add `pp` (pretty print) statements in the code:
-
-```crystal
-pp module_ast # Pretty-print the AST
-pp stack      # Inspect runtime stack
 ```
 
 ### Documentation
