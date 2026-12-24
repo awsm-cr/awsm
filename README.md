@@ -1,5 +1,8 @@
 # awsm
 
+> [!WARNING]
+> **Experimental.** The latest release does **not** pass the full WebAssembly 3.0 testsuite, and has known memory-safety bugs. **Do not run untrusted WebAssembly with it.** Progress is tracked by the [conformance suite](https://github.com/awsm-cr/awsm/tree/main/conformance).
+
 [![CI](https://github.com/awsm-cr/awsm/actions/workflows/ci.yml/badge.svg)](https://github.com/awsm-cr/awsm/actions/workflows/ci.yml)
 
 A pretty awsm pure-Crystal WebAssembly 3.0 & WASI 0.3 runner with a multi-tier sandboxed, Fiber-cooperative JIT compiler (`aarch64` & `x86_64`), full Component Model support, and virtualized I/O via [`vfs`](https://github.com/virtual-io-cr/vfs) and [`vsock`](https://github.com/virtual-io-cr/vsock).

@@ -10,3 +10,4 @@
 shard.override.yml
 spec/conformance/wasm_core/upstream/cache/
 spec/conformance/wasm_core/generated/
+/conformance/.work/
