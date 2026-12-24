@@ -12,7 +12,7 @@ puts "Imports:"
 mod.imports.each { |import| puts "  #{import.module_name}.#{import.name} (#{import.kind})" }
 
 puts "Exports:"
-mod.exports.each { |export| puts "  #{export.name} (#{export.kind})" }
+mod.exports.each { |export| puts "  #{export.name} (#{export.kind.to_wat})" }
 
 puts "Functions:"
 mod.functions.each_with_index { |function, index| puts "  #{index}: #{function.body.size} instructions" }

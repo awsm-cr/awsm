@@ -23,7 +23,7 @@ describe "WASM Integration" do
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
-      func_type = mod.types[0]
+      func_type = mod.types.func_type(0)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, mod.functions[0])
       store.add_function(wasm_func)
 
@@ -54,7 +54,7 @@ describe "WASM Integration" do
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
-      func_type = mod.types[0]
+      func_type = mod.types.func_type(0)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, mod.functions[0])
       store.add_function(wasm_func)
 
@@ -81,7 +81,7 @@ describe "WASM Integration" do
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
-      func_type = mod.types[0]
+      func_type = mod.types.func_type(0)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, mod.functions[0])
       store.add_function(wasm_func)
 
@@ -110,7 +110,7 @@ describe "WASM Integration" do
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
-      func_type = mod.types[0]
+      func_type = mod.types.func_type(0)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, mod.functions[0])
       store.add_function(wasm_func)
 
@@ -159,7 +159,7 @@ describe "WASM Integration" do
       memory = Awsm::Runtime::Memory.new(limits)
       store.add_memory(memory)
 
-      func_type = mod.types[0]
+      func_type = mod.types.func_type(0)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, mod.functions[0])
       store.add_function(wasm_func)
 
@@ -197,7 +197,7 @@ describe "WASM Integration" do
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
-      func_type = mod.types[0]
+      func_type = mod.types.func_type(0)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, mod.functions[0])
       store.add_function(wasm_func)
 
@@ -215,20 +215,20 @@ describe "WASM Integration" do
           local.get 0
           i32.const 5
           i32.ge_s
-          (if (result i32)
+          if (result i32)
             i32.const 42
             else
               local.get 0
               i32.const 2
               i32.mul
-            end)))
+            end))
       WAT
       )
 
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
-      func_type = mod.types[0]
+      func_type = mod.types.func_type(0)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, mod.functions[0])
       store.add_function(wasm_func)
 
@@ -253,7 +253,7 @@ describe "WASM Integration" do
           local.get 0
           i32.const 2
           i32.lt_s
-          (if (result i32)
+          if (result i32)
             i32.const 1
             else
               i32.const 1
@@ -272,14 +272,14 @@ describe "WASM Integration" do
                 br_if 0
               end
               local.get 1
-             end)))
+             end))
       WAT
       )
 
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
-      func_type = mod.types[0]
+      func_type = mod.types.func_type(0)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, mod.functions[0])
       store.add_function(wasm_func)
 
@@ -308,7 +308,7 @@ describe "WASM Integration" do
           local.get 0
           i32.const 1
           i32.le_s
-          (if (result i32)
+          if (result i32)
             local.get 0
             else
               i32.const 0
@@ -336,7 +336,6 @@ describe "WASM Integration" do
               end
               local.get 2
             end
-          )
         )
       )
       WAT
@@ -345,7 +344,7 @@ describe "WASM Integration" do
       Awsm::Validation::Validator.validate(mod)
 
       store = Awsm::Runtime::Store.new
-      func_type = mod.types[0]
+      func_type = mod.types.func_type(0)
       wasm_func = Awsm::Runtime::Store::WasmFunction.new(func_type, mod.functions[0])
       store.add_function(wasm_func)
 

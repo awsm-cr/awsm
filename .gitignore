@@ -8,6 +8,4 @@
 # Dependencies will be locked in applications that use them
 /shard.lock
 shard.override.yml
-spec/conformance/wasm_core/upstream/cache/
-spec/conformance/wasm_core/generated/
 /conformance/.work/

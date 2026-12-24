@@ -162,8 +162,9 @@ crystal spec
 # Run with verbose output
 crystal spec --verbose
 
-# Run upstream WebAssembly/spec .wast conformance tests (auto-fetched on demand)
-AWSM_WASM_SPEC_AUTO_FETCH=1 crystal spec spec/conformance/wasm_core/runner_spec.cr
+# Run the official WebAssembly testsuite, see conformance/README.md
+crystal build --release conformance/wast_runner.cr -o wast_runner
+python3 conformance/run.py ./wast_runner
 
 # Run release JIT benchmarks
 crystal run --release benchmarks/bench.cr
@@ -191,9 +192,9 @@ src/
     └── engine/           # Instance and module cache
 
 spec/
-├── awsm/                 # Integration & external toolchain validation specs
-└── conformance/
-    └── wasm_core/        # Upstream WebAssembly/spec .wast conformance runner
+└── awsm/                 # Integration & external toolchain validation specs
+
+conformance/              # Runs the official WebAssembly testsuite
 
 benchmarks/               # Native multi-tier JIT benchmark suite
 examples/                 # Example WASM/WAT/WIT programs

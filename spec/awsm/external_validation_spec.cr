@@ -17,7 +17,6 @@ describe "External Toolchain Validation" do
       [Awsm::Types::ValueType::I32]
     )
     mod.types << ft
-    mod.function_types << 0_u32
     mod.functions << Awsm::AST::Function.new(0_u32, [] of Awsm::Types::ValueType, [
       Awsm::AST::VarInstruction.new(Awsm::AST::Opcode::LocalGet, 0_u32),
       Awsm::AST::SimdInstruction.new(Awsm::AST::SimdOpcode::I32x4Splat),

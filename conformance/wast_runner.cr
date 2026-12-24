@@ -107,7 +107,7 @@ linker.define_table("spectest", "table", Runtime::Store::TableInstance.new(Types
 
 # Quoted text modules may omit the `(module ...)` wrapper.
 def parse_text(src)
-  Text::Parser.parse(src.lstrip =~ /\A\(\s*module\b/ ? src : "(module #{src})")
+  Text::Parser.parse(src)
 end
 
 def load(dir, c)

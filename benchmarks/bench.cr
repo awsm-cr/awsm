@@ -90,7 +90,6 @@ inst_mem = Awsm::Runtime::ModuleInstance.new(Awsm::Runtime::Store.new, mod_mem, 
 mod_tc = Awsm::AST::Module.new
 ft_tc = Awsm::Types::FuncType.new([Awsm::Types::ValueType::I32, Awsm::Types::ValueType::I32], [Awsm::Types::ValueType::I32])
 mod_tc.types << ft_tc
-mod_tc.function_types << 0_u32
 mod_tc.functions << Awsm::AST::Function.new(0_u32, [] of Awsm::Types::ValueType, [
   Awsm::AST::VarInstruction.new(Awsm::AST::Opcode::LocalGet, 0_u32),
   Awsm::AST::SimpleInstruction.new(Awsm::AST::Opcode::I32Eqz),
