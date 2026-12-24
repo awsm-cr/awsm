@@ -3,7 +3,7 @@
 require "../src/awsm"
 
 path = ARGV[0]? || File.join(__DIR__, "preview1/hello.wasm")
-mod = Awsm::Engine.new.load_file(path)
+mod = Awsm::Engine.new.load_file(path).module
 
 puts "Types:"
 mod.types.each_with_index { |type, index| puts "  #{index}: #{type}" }

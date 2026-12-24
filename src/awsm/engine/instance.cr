@@ -1,16 +1,11 @@
 class Awsm::Engine
   # An instantiated module, ready to call.
   class Instance
-    getter module : AST::Module
-
-    # The store owning this instance's memories, tables and globals.
-    getter store : Runtime::Store
-
     # The underlying runtime instance.
     getter runtime : Runtime::ModuleInstance
 
     # :nodoc:
-    def initialize(@module, @store, @runtime, @wasi : WASI::Preview1::Context? = nil)
+    def initialize(@runtime, @wasi : WASI::Preview1::Context? = nil)
     end
 
     # Calls an exported function and returns its results.
@@ -33,7 +28,7 @@ class Awsm::Engine
       params = type.params.types
       raise Error::WrongNumberOfArguments.new(params.size, args.size) unless params.size == args.size
       params.zip(args) do |param, arg|
-        raise Error::RuntimeError.new("#{name} expects #{param}, got #{arg}") unless fits?(param, arg)
+        raise Error::RuntimeError.new("#{name} expects #{param}, got #{arg}") unless fits?(param, arg.kind)
       end
       runtime.call(name, args)
     end
@@ -46,7 +41,7 @@ class Awsm::Engine
       entry = {"_start", "main"}.find { |name| exports_function?(name) }
       raise Error::ExportNotFound.new("_start") unless entry
       result = call(entry).first?
-      result && result.i32? ? result.as_i32 : 0
+      result && result.kind.i32? ? result.as_i32 : 0
     rescue exit : WASI::Exit
       exit.code.to_i32!
     ensure
@@ -54,20 +49,20 @@ class Awsm::Engine
     end
 
     def exports_function?(name : String) : Bool
-      @module.exports.any? { |export| export.name == name && export.kind.function? }
+      runtime.export?(name).is_a?(Runtime::Function)
     end
 
     # The type of an exported function. Raises `Error::ExportNotFound` or
     # `Error::NotAFunction`.
     def function_type(name : String) : Types::FuncType
-      export = @module.exports.find { |candidate| candidate.name == name } || raise Error::ExportNotFound.new(name)
-      raise Error::NotAFunction.new(name) unless export.kind.function?
-      store.function(runtime.function_addr(name)).type
+      export = runtime.export?(name) || raise Error::ExportNotFound.new(name)
+      raise Error::NotAFunction.new(name) unless export.is_a?(Runtime::Function)
+      export.type
     end
 
     # An exported memory, or nil.
     def memory?(name : String = "memory") : Runtime::Memory?
-      runtime.exported_memory?(name)
+      runtime.export?(name).as?(Runtime::Memory)
     end
 
     # Closes the files and sockets the guest left open. `#run` does this itself.
@@ -75,14 +70,14 @@ class Awsm::Engine
       @wasi.try(&.close)
     end
 
-    private def fits?(type : Types::ValueType, value : Value) : Bool
+    private def fits?(type : Types::ValueType, kind : Value::Kind) : Bool
       case type
-      when .i32?  then value.i32?
-      when .i64?  then value.i64?
-      when .f32?  then value.f32?
-      when .f64?  then value.f64?
-      when .v128? then value.v128?
-      else             !(value.i32? || value.i64? || value.f32? || value.f64? || value.v128?)
+      when .i32?  then kind.i32?
+      when .i64?  then kind.i64?
+      when .f32?  then kind.f32?
+      when .f64?  then kind.f64?
+      when .v128? then kind.v128?
+      else             kind.ref?
       end
     end
 

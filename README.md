@@ -109,22 +109,18 @@ mod = engine.load_wat(<<-WAT)
 
 i32 = Awsm::Types::ValueType::I32
 memory = Awsm::Runtime::Memory.new(Awsm::Types::Limits.new(1_u32))
-offset = Awsm::Runtime::Store::GlobalInstance.new(Awsm::Types::GlobalType.new(i32, false), Awsm::Value.i32(42))
-log_type = Awsm::Types::FuncType.new(Awsm::Types::ResultType.new([i32]), Awsm::Types::ResultType.empty)
+offset = Awsm::Runtime::Global.new(Awsm::Types::GlobalType.new(i32, false), Awsm::Value.i32(42))
 
 instance = engine.instantiate(mod) do |linker|
-  linker.define_function("env", "log", log_type) do |args|
-    puts "guest: #{args[0].as_i32}"
-    [] of Awsm::Value
-  end
-  linker.define_memory("env", "memory", memory)
-  linker.define_global("env", "offset", offset)
+  linker.define("env", "log", ->(value : Int32) { puts "guest: #{value}" })
+  linker.define("env", "memory", memory)
+  linker.define("env", "offset", offset)
 end
 
 puts instance.call("add", 5, 3).first.as_i32
 ```
 
-A trapping guest raises a subclass of `Awsm::Error::Trap`. Pass `Awsm::Runtime::ExecutionLimits` to `Awsm::Engine.new` to limit instructions, call depth and memory.
+A trapping guest raises `Awsm::Error::Trap`. Pass `Awsm::Runtime::ExecutionLimits` to `Awsm::Engine.new` to limit instructions, stack, memory and tables.
 
 More programs are in [`examples/`](examples).
 

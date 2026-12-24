@@ -9,12 +9,12 @@ class Awsm::Engine
 
     def initialize(@capacity : Int32)
       raise ArgumentError.new("cache size must not be negative") if capacity < 0
-      @modules = {} of Source => AST::Module
+      @modules = {} of Source => Runtime::CompiledModule
       @lock = Sync::RWLock.new
     end
 
     # Returns the module loaded from *content* before, or the block's.
-    def fetch(format : Symbol, content : Bytes, & : -> AST::Module) : AST::Module
+    def fetch(format : Symbol, content : Bytes, & : -> Runtime::CompiledModule) : Runtime::CompiledModule
       if mod = @lock.read { @modules[Source.new(format, content)]? }
         return mod
       end

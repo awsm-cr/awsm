@@ -8,11 +8,11 @@ describe Awsm::Engine do
   it "loads binary and text files by content" do
     engine = Awsm::Engine.new
     text = engine.load_wat(ADD)
-    {"add.wat" => ADD.to_slice, "add.wasm" => Awsm::Binary::Encoder.encode(text)}.each do |name, content|
+    {"add.wat" => ADD.to_slice, "add.wasm" => Awsm::Binary::Encoder.encode(text.module)}.each do |name, content|
       path = File.tempname(name)
       File.write(path, content)
       begin
-        engine.load_file(path).exports.map(&.name).should eq(["add"])
+        engine.load_file(path).module.exports.map(&.name).should eq(["add"])
       ensure
         File.delete(path)
       end
@@ -22,7 +22,7 @@ describe Awsm::Engine do
   it "returns the same module for the same source" do
     engine = Awsm::Engine.new
     engine.load_wat(ADD).should be(engine.load_wat(ADD))
-    bytes = Awsm::Binary::Encoder.encode(engine.load_wat(ADD))
+    bytes = Awsm::Binary::Encoder.encode(engine.load_wat(ADD).module)
     engine.load_bytes(bytes).should be(engine.load_bytes(bytes.dup))
     engine.load_bytes(bytes).should_not be(engine.load_wat(ADD))
   end
@@ -39,7 +39,7 @@ describe Awsm::Engine do
 
   it "is not affected by changes to loaded bytes" do
     engine = Awsm::Engine.new
-    bytes = Awsm::Binary::Encoder.encode(engine.load_wat(ADD)).dup
+    bytes = Awsm::Binary::Encoder.encode(engine.load_wat(ADD).module).dup
     engine.load_bytes(bytes)
     bytes[0] = 1_u8
     expect_raises(Awsm::Error::ParseError) { engine.load_bytes(bytes) }
@@ -56,7 +56,7 @@ describe Awsm::Engine do
   it "links imports defined on the linker" do
     engine = Awsm::Engine.new
     mod = engine.load_file(File.join(__DIR__, "../../examples/preview1/simple_add.wasm"))
-    instance = engine.instantiate(mod, &.define_func_i32_i32("env", "add_ten") { |x| x + 10 })
+    instance = engine.instantiate(mod, &.define("env", "add_ten", ->(x : Int32) { x + 10 }))
     instance.call("double_plus_ten", 7).map(&.as_i32).should eq([24])
     expect_raises(Awsm::Error::ImportError) { engine.instantiate(mod) }
   end
@@ -66,7 +66,7 @@ describe Awsm::Engine do
     engine = Awsm::Engine.new(limits)
     engine.limits.should eq(limits)
     instance = engine.instantiate(engine.load_wat(%[(module (func (export "spin") loop br 0 end))]))
-    expect_raises(Awsm::Error::GasExhausted) { instance.call("spin") }
+    expect_raises(Awsm::Runtime::GasExhausted) { instance.call("spin") }
   end
 
   describe Awsm::Engine::Instance do
@@ -90,8 +90,7 @@ describe Awsm::Engine do
       wide.memory?("other").should be_nil
       wide.exports_function?("all").should be_true
       wide.exports_function?("memory").should be_false
-      wide.store.memory_count.should eq(1)
-      wide.module.exports.size.should eq(2)
+      wide.runtime.exports.keys.should eq(["memory", "all"])
     end
 
     it "runs a WASI program and returns its exit code" do
@@ -119,7 +118,7 @@ describe Awsm::Engine do
     it "combines WASI with other imports" do
       engine = Awsm::Engine.new
       mod = engine.load_wat(%[(module (import "env" "code" (func (result i32))) (func (result i32) call 0) (export "main" (func 1)))])
-      instance = engine.instantiate_wasi(mod, Awsm::WASI::Config.new, &.define_func__i32("env", "code") { 9 })
+      instance = engine.instantiate_wasi(mod, Awsm::WASI::Config.new, &.define("env", "code", -> { 9 }))
       instance.run.should eq(9)
       instance.close
     end

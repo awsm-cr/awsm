@@ -17,11 +17,11 @@ results = Channel(Int32).new
 3.times do |number|
   spawn do
     instance = engine.instantiate(mod) do |linker|
-      linker.define_func_i32_i32("env", "fetch") do |n|
+      linker.define("env", "fetch", ->(n : Int32) do
         puts "guest #{n} waits"
         sleep (30 * (3 - n)).milliseconds
         n * 100
-      end
+      end)
     end
     results.send(instance.call("run", number).first.as_i32)
   end

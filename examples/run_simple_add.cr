@@ -6,10 +6,10 @@ engine = Awsm::Engine.new
 mod = engine.load_file(File.join(__DIR__, "preview1/simple_add.wasm"))
 
 instance = engine.instantiate(mod) do |linker|
-  linker.define_func_i32_i32("env", "add_ten") do |x|
+  linker.define("env", "add_ten", ->(x : Int32) do
     puts "host: add_ten(#{x})"
     x + 10
-  end
+  end)
 end
 
 {0, 7, 100}.each do |n|

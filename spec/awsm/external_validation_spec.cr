@@ -81,7 +81,7 @@ describe "External Toolchain Validation" do
       Awsm::Validation::Validator.validate(mod)
       store = Awsm::Runtime::Store.new
       inst = Awsm::Runtime::ModuleInstance.new(store, mod, Awsm::Runtime::Linker.new)
-      actual = inst.call("fib", [Awsm::Runtime::Value.i32(20)])[0].as_i32
+      actual = inst.call("fib", [Awsm::Value.i32(20)])[0].as_i32
 
       actual.should eq(expected)
       actual.should eq(6765)
@@ -118,7 +118,7 @@ describe "External Toolchain Validation" do
       # Also verify AWSM runs the externally compiled binary identically
       decoded = Awsm::Binary::Parser.parse(IO::Memory.new(File.read(wasm_path).to_slice))
       inst = Awsm::Runtime::ModuleInstance.new(Awsm::Runtime::Store.new, decoded, Awsm::Runtime::Linker.new)
-      inst.call("mul_add", [Awsm::Runtime::Value.i32(6), Awsm::Runtime::Value.i32(7), Awsm::Runtime::Value.i32(1)])[0].as_i32.should eq(43)
+      inst.call("mul_add", [Awsm::Value.i32(6), Awsm::Value.i32(7), Awsm::Value.i32(1)])[0].as_i32.should eq(43)
     ensure
       File.delete?(wat_path)
       File.delete?(wasm_path)

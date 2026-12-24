@@ -12,9 +12,10 @@ module Awsm
   # Loads, validates and instantiates core WebAssembly modules, and runs
   # components.
   #
-  # Modules are validated when loaded, and loading the same source again returns
-  # the same `AST::Module`; treat it as read-only. An engine may be shared
-  # between threads. Each instance gets its own `Runtime::Store`.
+  # Modules are validated when loaded. Loading the same source again returns the
+  # same `Runtime::CompiledModule`, so its functions are compiled once for all
+  # instances. An engine may be shared between threads. Each instance gets its
+  # own `Runtime::Store`.
   #
   # ```
   # engine = Awsm::Engine.new
@@ -32,31 +33,31 @@ module Awsm
     end
 
     # Loads a binary (`.wasm`) or text (`.wat`) module, told apart by content.
-    def load_file(path : String | Path) : AST::Module
+    def load_file(path : String | Path) : Runtime::CompiledModule
       bytes = File.open(path, &.getb_to_end)
       bytes.size >= 4 && bytes[0] == 0 ? load_bytes(bytes) : load_wat(String.new(bytes))
     end
 
     # Parses and validates a binary module.
     # Raises `Error::ParseError` or `Error::ValidationError`.
-    def load_bytes(bytes : Bytes) : AST::Module
-      @cache.fetch(:binary, bytes) { validated(Binary::Parser.parse(bytes)) }
+    def load_bytes(bytes : Bytes) : Runtime::CompiledModule
+      @cache.fetch(:binary, bytes) { Runtime::CompiledModule.new(Binary::Parser.parse(bytes)) }
     end
 
     # Parses and validates a module in the text format.
     # Raises `Error::ParseError` or `Error::ValidationError`.
-    def load_wat(text : String) : AST::Module
-      @cache.fetch(:text, text.to_slice) { validated(Text::Parser.parse(text)) }
+    def load_wat(text : String) : Runtime::CompiledModule
+      @cache.fetch(:text, text.to_slice) { Runtime::CompiledModule.new(Text::Parser.parse(text)) }
     end
 
     # Instantiates a module that imports nothing.
-    def instantiate(mod : AST::Module) : Instance
+    def instantiate(mod : Runtime::CompiledModule) : Instance
       instantiate(mod) { }
     end
 
     # Yields a linker to define the module's imports on, then instantiates it.
     # Raises `Error::ImportError` if an import is missing or has the wrong type.
-    def instantiate(mod : AST::Module, & : Runtime::Linker ->) : Instance
+    def instantiate(mod : Runtime::CompiledModule, & : Runtime::Linker ->) : Instance
       linker = Runtime::Linker.new
       yield linker
       build(mod, linker)
@@ -73,19 +74,19 @@ module Awsm
     # end
     # exit_code = instance.run
     # ```
-    def instantiate_wasi(mod : AST::Module, & : WASI::Config ->) : Instance
+    def instantiate_wasi(mod : Runtime::CompiledModule, & : WASI::Config ->) : Instance
       config = WASI::Config.new
       yield config
       instantiate_wasi(mod, config)
     end
 
     # Instantiates *mod* with the preview1 functions backed by *config*.
-    def instantiate_wasi(mod : AST::Module, config : WASI::Config) : Instance
+    def instantiate_wasi(mod : Runtime::CompiledModule, config : WASI::Config) : Instance
       instantiate_wasi(mod, config) { }
     end
 
     # Like the above, and yields the linker to define further imports on.
-    def instantiate_wasi(mod : AST::Module, config : WASI::Config, & : Runtime::Linker ->) : Instance
+    def instantiate_wasi(mod : Runtime::CompiledModule, config : WASI::Config, & : Runtime::Linker ->) : Instance
       context = WASI::Preview1::Context.new(config)
       begin
         linker = Runtime::Linker.new
@@ -98,14 +99,8 @@ module Awsm
       end
     end
 
-    private def build(mod : AST::Module, linker : Runtime::Linker, context : WASI::Preview1::Context? = nil) : Instance
-      store = Runtime::Store.new
-      Instance.new(mod, store, Runtime::ModuleInstance.new(store, mod, linker, @limits), context)
-    end
-
-    private def validated(mod : AST::Module) : AST::Module
-      Validation::Validator.validate(mod)
-      mod
+    private def build(mod : Runtime::CompiledModule, linker : Runtime::Linker, context : WASI::Preview1::Context? = nil) : Instance
+      Instance.new(Runtime::ModuleInstance.new(Runtime::Store.new, mod, linker, @limits), context)
     end
   end
 end

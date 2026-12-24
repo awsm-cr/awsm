@@ -35,7 +35,5 @@ dependencies:
     github: awsm-cr/awsm-component-runtime
   awsm-wasi:
     github: awsm-cr/awsm-wasi
-  logit:
-    github: watzon/logit
 
 license: MIT

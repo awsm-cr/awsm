@@ -3,9 +3,8 @@
 
 Every command in every .wast file is accounted for. Each file runs in its own
 process, so a crash or hang fails that file's remaining commands instead of
-hiding them. The run fails unless the set of non-passing commands is exactly
-what `known_failures.txt` lists: new failures fail the build, and so do stale
-entries, so the list can only shrink. An empty list means 100% coverage.
+hiding them. The run fails unless every command passes. There is deliberately no
+list of known failures.
 
 Needs `wasm-tools` on PATH (or WASM_TOOLS). The suite is pinned in SPEC_REF.
 """
@@ -82,14 +81,12 @@ def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("runner", help="binary built from conformance/wast_runner.cr")
     a.add_argument("--work", default=os.path.join(HERE, ".work"))
-    a.add_argument("--mode", choices=["unlimited", "default", "encode", "text"], default="unlimited", help="unlimited: no gas metering; default: ExecutionLimits.default (metered); encode: re-encode every module with awsm and run the result; text: compile modules from `wasm-tools print` output with awsm's WAT parser")
+    a.add_argument("--mode", choices=["default", "metered", "baseline", "optimized", "encode", "text"], default="default", help="default: as users run it; metered: count instructions; baseline, optimized: compile everything with that tier; encode: re-encode every module with awsm and run the result; text: compile modules from `wasm-tools print` output with awsm's WAT parser")
     a.add_argument("--filter", default="", help="only files whose name contains this")
     a.add_argument("--only", default="", help="comma-separated command types")
-    a.add_argument("--known", default=None)
-    a.add_argument("--update", action="store_true", help="rewrite the known-failures list")
     a.add_argument("--timeout", type=float, default=30); a.add_argument("-j", type=int, default=os.cpu_count())
     a.add_argument("-v", action="store_true", help="print each failure")
-    o = a.parse_args(); known_path = o.known or os.path.join(HERE, f"known_failures_{o.mode}.txt")
+    o = a.parse_args()
     tools = os.environ.get("WASM_TOOLS") or shutil.which("wasm-tools") or sys.exit("wasm-tools not found")
     os.makedirs(o.work, exist_ok=True); 
     with locked(o.work):
@@ -108,13 +105,8 @@ def main():
             for c in json.load(open(files[key]))["commands"]: tot[c["type"]] += 1
     for t in sorted(tot): print(f"{t:22}{tot[t]-bad[t]:7}/{tot[t]:<7}{100*(tot[t]-bad[t])/tot[t]:6.1f}%")
     b = sum(bad.values()); print(f"{'TOTAL':22}{n-b:7}/{n:<7}{100*(n-b)/max(n,1):6.1f}%   files clean {clean}/{len(files)}  {dict(reasons)}")
-    if o.update:
-        open(known_path, "w").write("".join(x + "\n" for x in sorted(got))); print("wrote", known_path); return 0
-    known = {l.strip() for l in open(known_path)} - {""} if os.path.exists(known_path) else set()
-    known = {k for k in known if k.rsplit(":", 2)[0] in files and (not only or k.rsplit(":", 1)[1] in only)}
-    new, stale = sorted(got - known), sorted(known - got)
-    for x in new[:40]: print("NEW FAILURE", x)
-    for x in stale[:40]: print("NOW PASSES (remove from known failures)", x)
-    if new or stale: print(f"{len(new)} new failures, {len(stale)} stale entries"); return 1
-    print("OK" if not known else f"OK with {len(known)} known failures"); return 0
+    if n == 0: sys.exit("no commands were run")
+    if not o.v:
+        for x in sorted(got)[:40]: print("FAILED", x)
+    print("OK" if not got else f"{len(got)} failures"); return 1 if got else 0
 sys.exit(main())
