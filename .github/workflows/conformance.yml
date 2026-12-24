@@ -1,0 +1,79 @@
+name: Conformance
+
+# Runs the official WebAssembly testsuite. Other shards call this to test their
+# changes as part of awsm:
+#
+#     jobs:
+#       conformance:
+#         uses: awsm-cr/awsm/.github/workflows/conformance.yml@main
+#         with:
+#           shard: awsm-jit
+
+on:
+  workflow_call:
+    inputs:
+      shard:
+        description: Name of the calling shard, which replaces the released one
+        type: string
+        default: ""
+
+jobs:
+  testsuite:
+    name: Testsuite (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            tools: x86_64-linux
+          - os: ubuntu-24.04-arm
+            tools: aarch64-linux
+    env:
+      WASM_TOOLS_VERSION: 1.264.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: awsm-cr/awsm
+          ref: ${{ inputs.shard == '' && github.sha || 'main' }}
+          path: awsm
+      - uses: actions/checkout@v4
+        if: inputs.shard != ''
+        with:
+          path: shard
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: latest
+      - name: Install wasm-tools
+        run: |
+          name=wasm-tools-$WASM_TOOLS_VERSION-${{ matrix.tools }}
+          curl -sSfL "https://github.com/bytecodealliance/wasm-tools/releases/download/v$WASM_TOOLS_VERSION/$name.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+      - run: shards install
+        working-directory: awsm
+      - name: Use the shard under test
+        if: inputs.shard != ''
+        working-directory: awsm
+        env:
+          SHARD: ${{ inputs.shard }}
+        run: |
+          test -e "lib/$SHARD"
+          rm -rf "lib/$SHARD"
+          ln -s "$GITHUB_WORKSPACE/shard" "lib/$SHARD"
+      - run: crystal build --release conformance/wast_runner.cr -o wast_runner
+        working-directory: awsm
+      - uses: actions/cache@v4
+        with:
+          path: awsm/conformance/.work
+          key: testsuite-${{ env.WASM_TOOLS_VERSION }}-${{ hashFiles('awsm/conformance/run.py') }}
+      - name: Run every mode
+        working-directory: awsm
+        run: |
+          status=0
+          for mode in default metered baseline optimized encode text; do
+            echo "::group::$mode"
+            python3 conformance/run.py ./wast_runner --mode $mode || status=1
+            echo "::endgroup::"
+          done
+          exit $status

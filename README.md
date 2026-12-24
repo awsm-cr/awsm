@@ -1,11 +1,8 @@
 # awsm
 
-> [!WARNING]
-> **Experimental.** The latest release does **not** pass the full WebAssembly 3.0 testsuite, and has known memory-safety bugs. **Do not run untrusted WebAssembly with it.** Progress is tracked by the [conformance suite](https://github.com/awsm-cr/awsm/tree/main/conformance).
-
 [![CI](https://github.com/awsm-cr/awsm/actions/workflows/ci.yml/badge.svg)](https://github.com/awsm-cr/awsm/actions/workflows/ci.yml)
 
-A pretty awsm pure-Crystal WebAssembly 3.0 & WASI 0.3 runner with a multi-tier sandboxed, Fiber-cooperative JIT compiler (`aarch64` & `x86_64`), full Component Model support, and virtualized I/O via [`vfs`](https://github.com/virtual-io-cr/vfs) and [`vsock`](https://github.com/virtual-io-cr/vsock).
+A WebAssembly 3.0 and WASI runtime in pure Crystal, with a tiered JIT compiler for `aarch64` and `x86_64`, Component Model support, and virtualized I/O via [`vfs`](https://github.com/virtual-io-cr/vfs) and [`vsock`](https://github.com/virtual-io-cr/vsock).
 
 `awsm` is the umbrella meta-shard for the [`awsm-cr`](https://github.com/awsm-cr) ecosystem — require `awsm` for the complete batteries-included stack, or pick only the individual `awsm-*` shards you need.
 
@@ -19,13 +16,13 @@ A pretty awsm pure-Crystal WebAssembly 3.0 & WASI 0.3 runner with a multi-tier s
 | [`awsm-wat`](https://github.com/awsm-cr/awsm-wat) | Text format (`.wat`) lexer, parser, and printer |
 | [`awsm-wast`](https://github.com/awsm-cr/awsm-wast) | Spec test script (`.wast`) AST and parser |
 | [`awsm-validator`](https://github.com/awsm-cr/awsm-validator) | Static WebAssembly 3.0 module validator |
-| [`awsm-jit`](https://github.com/awsm-cr/awsm-jit) | Multi-tier (`Baseline` → `Optimized`) Fiber-cooperative JIT compiler (`aarch64` & `x86_64`) |
-| [`awsm-runtime`](https://github.com/awsm-cr/awsm-runtime) | Core 100% JIT-only execution engine (`Store`, `Memory`, `GCHeap`, `Linker`, `ModuleInstance`, `ExecutionLimits`) |
+| [`awsm-jit`](https://github.com/awsm-cr/awsm-jit) | Tiered compiler to `aarch64` and `x86_64` machine code |
+| [`awsm-runtime`](https://github.com/awsm-cr/awsm-runtime) | Links, instantiates and runs core modules |
 | [`awsm-wit`](https://github.com/awsm-cr/awsm-wit) | Standalone WIT 0.2 & 0.3 lexer, AST, parser, and printer |
 | [`awsm-component-ast`](https://github.com/awsm-cr/awsm-component-ast) | Component Model AST and type definitions |
 | [`awsm-component-wasm`](https://github.com/awsm-cr/awsm-component-wasm) | Component Model binary decoder and encoder |
 | [`awsm-component-validator`](https://github.com/awsm-cr/awsm-component-validator) | Component Model static validator |
-| [`awsm-component-runtime`](https://github.com/awsm-cr/awsm-component-runtime) | Canonical ABI, Fiber-native `AsyncRuntime`, `ComponentInstance`, and `ComponentLinker` |
+| [`awsm-component-runtime`](https://github.com/awsm-cr/awsm-component-runtime) | Links and runs components (Canonical ABI) |
 | [`awsm-wasi`](https://github.com/awsm-cr/awsm-wasi) | Virtualized WASI Preview 1, Preview 2, and Preview 3 (`vfs` + `vsock`) |
 | [`awsm-cli`](https://github.com/awsm-cr/awsm-cli) | Standalone `awsm` CLI executable |
 
@@ -42,6 +39,10 @@ Optional standalone shards for HTTP, codegen, component composition, binary opti
 | [`awsm-aot`](https://github.com/awsm-cr/awsm-aot) | Content-addressed AOT compiled machine-code cache (`.awsm-aot`) and Fiber-safe `DiskCache` for `awsm-jit` |
 | [`awsm-oci`](https://github.com/awsm-cr/awsm-oci) | Zero-dependency OCI Distribution Spec v1.1 registry client for pulling & pushing Wasm modules and components |
 | [`awsm-debug`](https://github.com/awsm-cr/awsm-debug) | Wasm `name` custom section parser/encoder, DWARF `.debug_line` symbolizer, and Fiber-safe `Profiler` |
+
+## Status
+
+Every change is tested on Linux with `aarch64` and `x86_64` against the [official WebAssembly testsuite](conformance), of which all 65,535 commands must pass. awsm is new and has not been audited, so be careful with modules you do not trust.
 
 ## Installation
 
@@ -162,7 +163,7 @@ crystal spec --verbose
 crystal build --release conformance/wast_runner.cr -o wast_runner
 python3 conformance/run.py ./wast_runner
 
-# Run release JIT benchmarks
+# Run benchmarks
 crystal run --release benchmarks/bench.cr
 ```
 
@@ -192,7 +193,7 @@ spec/
 
 conformance/              # Runs the official WebAssembly testsuite
 
-benchmarks/               # Native multi-tier JIT benchmark suite
+benchmarks/               # Timings of typical work
 examples/                 # Example WASM/WAT/WIT programs
 ```
 

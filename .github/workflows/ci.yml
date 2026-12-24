@@ -2,9 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
-    branches: [main, master]
+    branches: [main]
+  schedule:
+    # Other shards may have changed.
+    - cron: "17 4 * * 1"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -17,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
         flags: ["", " -Dmt"]
     steps:
       - uses: actions/checkout@v4
@@ -36,3 +39,6 @@ jobs:
         with:
           crystal: latest
       - run: crystal tool format --check
+
+  conformance:
+    uses: ./.github/workflows/conformance.yml
