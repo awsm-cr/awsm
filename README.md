@@ -26,6 +26,20 @@ A pretty awsm pure-Crystal WebAssembly 3.0 & WASI 0.3 runner with a multi-tier s
 | [`awsm-wasi`](https://github.com/awsm-cr/awsm-wasi) | Virtualized WASI Preview 1, Preview 2, and Preview 3 (`vfs` + `vsock`) |
 | [`awsm-cli`](https://github.com/awsm-cr/awsm-cli) | Standalone `awsm` CLI executable |
 
+### Ecosystem & Tooling Shards
+
+Optional standalone shards for HTTP, codegen, component composition, binary optimization, AOT caching, OCI registries, and debugging:
+
+| Shard | Purpose |
+| --- | --- |
+| [`awsm-wasi-http`](https://github.com/awsm-cr/awsm-wasi-http) | `wasi:http@0.2` & `0.3` with Crystal `HTTP::Handler` adapter, sandboxed `OutgoingHandler`, and SSRF protection |
+| [`awsm-bindgen`](https://github.com/awsm-cr/awsm-bindgen) | WIT-to-Crystal strongly-typed bindings generator (`record`, `enum`, `flags`, `variant`, `resource`, `stream`/`future`) |
+| [`awsm-compose`](https://github.com/awsm-cr/awsm-compose) | WebAssembly Component Model composer and `plug`-style auto-wiring tool |
+| [`awsm-opt`](https://github.com/awsm-cr/awsm-opt) | Wasm-to-Wasm binary optimizer (`O0`–`Oz`), dead-function elimination, custom-section stripping, and gas metering |
+| [`awsm-aot`](https://github.com/awsm-cr/awsm-aot) | Content-addressed AOT compiled machine-code cache (`.awsm-aot`) and Fiber-safe `DiskCache` for `awsm-jit` |
+| [`awsm-oci`](https://github.com/awsm-cr/awsm-oci) | Zero-dependency OCI Distribution Spec v1.1 registry client for pulling & pushing Wasm modules and components |
+| [`awsm-debug`](https://github.com/awsm-cr/awsm-debug) | Wasm `name` custom section parser/encoder, DWARF `.debug_line` symbolizer, and Fiber-safe `Profiler` |
+
 ## Installation
 
 1. Add the dependency to your `shard.yml`:
