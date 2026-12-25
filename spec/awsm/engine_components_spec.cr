@@ -65,6 +65,19 @@ describe Awsm::Engine do
     expect_raises(Awsm::Error::ParseError) { engine.load_component("nonsense".to_slice) }
   end
 
+  it "rejects a command that returns something else than a result" do
+    engine = Awsm::Engine.new
+    component = engine.load_component(assemble(<<-WAT))
+      (component
+        (core module $program (func (export "run") (result i32) i32.const 7))
+        (core instance $program (instantiate $program))
+        (func $run (result u32) (canon lift (core func $program "run")))
+        (instance $command (export "run" (func $run)))
+        (export "wasi:cli/run@0.2.0" (instance $command)))
+      WAT
+    expect_raises(Awsm::Component::LinkError, "with another type") { engine.run_component(component) { } }
+  end
+
   it "applies its limits to components" do
     engine = Awsm::Engine.new(Awsm::Runtime::ExecutionLimits.new(max_instructions: 3_u64))
     component = engine.load_component(example("hello"))

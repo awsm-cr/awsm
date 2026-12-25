@@ -47,7 +47,8 @@ module Awsm
         instance = component_linker.instantiate(store, component)
         name = RUN.find { |export| instance.func?(export) }
         raise Component::LinkError.new("component does not export wasi:cli/run") unless name
-        instance.call(name).as(Component::Values::Result).ok? ? 0 : 1
+        returned = instance.call(name)
+        Component.interpret(name) { returned.as(Component::Values::Result).ok? ? 0 : 1 }
       rescue exit : WASI::Exit
         exit.code.to_i32!
       ensure
