@@ -67,5 +67,18 @@ module Awsm
     def http_handler(component : Component::CompiledComponent, config : WASI::Config = WASI::Config.new, http : WASI::HTTP::Client? = nil) : WASI::HTTP::ComponentHandler
       WASI::HTTP::ComponentHandler.new(component_linker, component, config, http, @limits)
     end
+
+    # Lets a component of the `wasi:http/filter` world change what another
+    # handler receives and answers.
+    #
+    # ```
+    # filter = engine.http_filter(engine.load_component(bytes))
+    # Awsm::WASI::HTTP::Server.new(listener) do |request|
+    #   filter.call(request) { |filtered| handler.call(filtered) }
+    # end
+    # ```
+    def http_filter(component : Component::CompiledComponent, config : WASI::Config = WASI::Config.new, http : WASI::HTTP::Client? = nil) : WASI::HTTP::ComponentFilter
+      WASI::HTTP::ComponentFilter.new(component_linker, component, config, http, @limits)
+    end
   end
 end
