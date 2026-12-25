@@ -23,7 +23,7 @@ A WebAssembly 3.0 and WASI runtime in pure Crystal, with a tiered JIT compiler f
 | [`awsm-component-wasm`](https://github.com/awsm-cr/awsm-component-wasm) | Component Model binary decoder and encoder |
 | [`awsm-component-validator`](https://github.com/awsm-cr/awsm-component-validator) | Component Model static validator |
 | [`awsm-component-runtime`](https://github.com/awsm-cr/awsm-component-runtime) | Links and runs components (Canonical ABI) |
-| [`awsm-wasi`](https://github.com/awsm-cr/awsm-wasi) | Virtualized WASI Preview 1, Preview 2, and Preview 3 (`vfs` + `vsock`) |
+| [`awsm-wasi`](https://github.com/awsm-cr/awsm-wasi) | Virtualized WASI preview 1, 0.2 and 0.3 (`vfs` + `vsock`) |
 | [`awsm-cli`](https://github.com/awsm-cr/awsm-cli) | Standalone `awsm` CLI executable |
 
 ### Ecosystem & Tooling Shards
@@ -32,7 +32,7 @@ Optional standalone shards for HTTP, codegen, component composition, binary opti
 
 | Shard | Purpose |
 | --- | --- |
-| [`awsm-wasi-http`](https://github.com/awsm-cr/awsm-wasi-http) | `wasi:http@0.2` & `0.3` with Crystal `HTTP::Handler` adapter, sandboxed `OutgoingHandler`, and SSRF protection |
+| [`awsm-wasi-http`](https://github.com/awsm-cr/awsm-wasi-http) | `wasi:http` 0.2 and 0.3: a server for components, and a client that only reaches what a policy allows |
 | [`awsm-bindgen`](https://github.com/awsm-cr/awsm-bindgen) | WIT-to-Crystal strongly-typed bindings generator (`record`, `enum`, `flags`, `variant`, `resource`, `stream`/`future`) |
 | [`awsm-compose`](https://github.com/awsm-cr/awsm-compose) | WebAssembly Component Model composer and `plug`-style auto-wiring tool |
 | [`awsm-opt`](https://github.com/awsm-cr/awsm-opt) | Wasm-to-Wasm binary optimizer (`O0`–`Oz`), dead-function elimination, custom-section stripping, and gas metering |
@@ -87,6 +87,24 @@ end
 exit_code = instance.run
 puts "exit code: #{exit_code}"
 ```
+
+### Running a component
+
+Components of WASI 0.2 and 0.3 get the same configuration, and may import `wasi:http`:
+
+```crystal
+require "awsm"
+
+engine = Awsm::Engine.new
+component = engine.load_component(File.read("component.wasm").to_slice)
+
+exit_code = engine.run_component(component) do |config|
+  config.stdout = STDOUT
+end
+puts "exit code: #{exit_code}"
+```
+
+`Engine#http_handler` answers HTTP requests with a component, see [`examples/serve_http.cr`](examples/serve_http.cr). To give components more to import, define it on `Engine#component_linker`.
 
 ### Calling functions and defining imports
 
@@ -186,7 +204,7 @@ src/
 ├── awsm.cr               # Umbrella meta-shard composing all awsm-cr/* shards
 └── awsm/
     ├── engine.cr         # Loads and instantiates modules
-    └── engine/           # Instance and module cache
+    └── engine/           # Instances, module cache and components
 
 spec/
 └── awsm/                 # Integration & external toolchain validation specs

@@ -4,6 +4,7 @@ require "./support"
 # What each Crystal snippet of README.md prints, in order.
 private EXPECTED = [
   "Hello, World!\nexit code: 0\n",
+  "Hello from a component!\nexit code: 0\n",
   "guest: 42\n8\n",
 ]
 
@@ -16,6 +17,7 @@ describe "README.md" do
     Dir.mkdir_p(File.join(directory, "data"))
     begin
       File.copy(File.join(Programs::ROOT, "examples/preview1/hello.wasm"), File.join(directory, "program.wasm"))
+      File.copy(File.join(Programs::ROOT, "examples/component/hello.wasm"), File.join(directory, "component.wasm"))
       paths = snippets.map_with_index do |snippet, index|
         File.join(directory, "snippet#{index}.cr").tap { |path| File.write(path, snippet) }
       end

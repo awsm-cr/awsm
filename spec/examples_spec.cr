@@ -6,6 +6,8 @@ private EXPECTED = {
   "run_simple_add"    => "host: add_ten(0)\ndouble_plus_ten(0) = 10\nhost: add_ten(14)\ndouble_plus_ten(7) = 24\nhost: add_ten(200)\ndouble_plus_ten(100) = 210\n",
   "run_string_length" => "strlen(0) = 12\nstrlen(\"AWSM\") = 4\nstrlen(\"Crystal\") = 7\nstrlen(\"WebAssembly\") = 11\n",
   "run_wasi"          => "Hello, World!\nexit code: 0\n",
+  "run_component"     => "Hello from a component!\nexit code: 0\n",
+  "serve_http"        => "200\nHello over HTTP!\n",
   "fiber_demo"        => "guest 0 waits\nguest 1 waits\nguest 2 waits\nresult: 200\nresult: 100\nresult: 0\n",
   "inspect_module"    => <<-TEXT,
     Types:
