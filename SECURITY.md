@@ -25,7 +25,7 @@ A way to do any of this is a vulnerability. So is input that takes far more time
 
 ## What is not defended
 
-- **Side channels.** There are no defences against Spectre and similar attacks, or against measuring time. Do not keep secrets in a process that runs hostile code. `Config#monotonic_clock` and `#wall_clock` can give guests coarser clocks, which makes such attacks harder but does not prevent them.
+- **Side channels.** awsm makes the best-known attack of this kind harder and does nothing against others, see [below](#side-channels). Do not keep secrets in a process that runs hostile code.
 - **Host functions you define.** They run with all rights of the process. Check every argument, and every address and length that you read from a memory.
 - **What you grant.** A guest may do everything to a directory that it can write to, and tell anything it knows to a host that it can reach. Looking up a name can also carry information out.
 - **The host's own configuration**: other programs of the same user, who can read the key of the AOT cache, and people who can change awsm's files.
@@ -122,6 +122,30 @@ Guests can only start threads if you set `WASI::Config#max_threads`, or pass `--
 - Host functions that you define are called from several threads at once if you set `Config#thread_context`.
 - Threads that share memory can build a precise clock, whatever clocks you give the guest, which helps attacks on side channels.
 
+### Side channels
+
+Processors guess how branches go and run ahead. A guest can use that to read what it has no right to, and learn it from how long later accesses take. **Nothing here is complete protection. If other data in the process matters, run hostile guests in a process of their own**, best with one guest, or guests of one owner, in each.
+
+What awsm does by default:
+
+- **Bounds that were guessed wrong (Spectre variant 1).** Where generated code checks an address or index, it also makes it harmless without a branch: it becomes zero, or a place in bounds. That holds for memories of all kinds, tables, arrays, `br_table`, and what bulk instructions copy, in both tiers and on both architectures. Code that needs no check since an earlier one covers it uses the address that one cleared.
+- **Types that were guessed wrong.** The same is done to references after casts and to caught exceptions, and to functions before indirect calls, after comparing their type and instance.
+- **Code after a jump.** Returns and indirect jumps are followed by instructions that processors do not run past.
+- **Exact clocks.** WASI's clocks advance in steps of 5 µs. `WASI::Config#clock_resolution` changes that, and one millisecond is enough for most programs. This only slows attacks down: programs can average over many attempts, count in a second thread if they share a memory, look at the times of files in a directory they may write to, or ask a server.
+- **Selects.** `select`, integer arithmetic other than division and remainder, comparisons, and bitwise operations take no branch that depends on their operands.
+
+What it does not do:
+
+- It relies on processors not guessing the result of conditional moves. Arm recommends the instruction `csdb` for those that might. It is left out, because it made small loops more than twenty times slower.
+- **Indirect jumps and returns that were guessed wrong (variant 2, and return predictors)** are left to the processor and operating system. Generated code has no retpolines, and no landing pads or signed return addresses (BTI, PAC, CET): these stop attackers who can overwrite addresses, which Wasm code has no way to do.
+- **Loads that overtake stores (variant 4)**, and leaks through buffers of the processor (Meltdown, L1TF, MDS and their kin), need microcode or settings of the operating system.
+- Null references, and running out of stack, are checked with a branch alone. What is read then is near address zero, or something the function wrote itself.
+- The rest of the runtime and your host functions are ordinary code. In the runtime, copies to and from memories, tables, arrays and segments are protected, as are tables of handles. If you use a number from a guest as an index into something of your own, nothing protects that.
+- Guests can still measure what others do with caches and other shared parts of the processor.
+- awsm does not ask the processor for timing that does not depend on data (`DIT` on Arm, `DOITM` on Intel). On Arm, a program can set it for the thread before it calls a guest that does cryptography.
+
+The guards of generated code cost 2 to 9 percent in optimized Rust programs on an Apple M5, and up to about 25 percent in loops that do little but check. They are on by default because awsm is made for code that its host does not trust. Programs that only run code they trust can leave them out with `-Dawsm_no_speculation_guards` when they are compiled.
+
 ### Names and messages
 
 Names from a module can contain anything, including control characters. They appear in error messages and backtraces, so escape them before you print them to a terminal or a page. The `awsm` command does that.
@@ -136,6 +160,7 @@ Names from a module can contain anything, including control characters. They app
 
 - All 65,535 commands of the official WebAssembly testsuite, in both compiler tiers, with and without instruction counting, on `aarch64` and `x86_64`
 - Random modules, whose results must be the same in every configuration and in [wasmtime](https://wasmtime.dev), also while several threads share one that is being optimized
+- Generated code of both architectures and tiers, in which a test follows every address to see that nothing unguarded is used
 - Mutated modules, components, WAT and WIT, which must be refused properly or run the same in both tiers. Every run of CI uses another seed. See [`conformance`](conformance#broken-input)
 
 ## Reporting a vulnerability
