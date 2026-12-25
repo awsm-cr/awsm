@@ -15,6 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  docs:
+    uses: ./.github/workflows/docs.yml
+
   test:
     name: Specs (${{ matrix.os }}${{ matrix.flags }})
     runs-on: ${{ matrix.os }}

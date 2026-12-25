@@ -1,9 +1,9 @@
 require "sync/rw_lock"
 
 class Awsm::Engine
+  # :nodoc:
   # Keeps a bounded number of modules by their exact source, so two
   # different sources can never be mistaken for each other.
-  # :nodoc:
   class ModuleCache
     private record Source, format : Symbol, content : Bytes
 
