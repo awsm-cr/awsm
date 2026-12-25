@@ -71,7 +71,7 @@
 (assert_malformed (module quote "(global (thread_local shared i32) (i32.const 0))") "unexpected token")
 (assert_malformed (module quote "(global thread_local i32 (i32.const 0))") "unexpected token")
 
-;; The bit 0x04 next to the one for mutable globals
-(module binary "\00asm" "\01\00\00\00" "\06\0b\02" "\7f\04\41\00\0b" "\7f\05\41\00\0b")
-(assert_malformed (module binary "\00asm" "\01\00\00\00" "\06\06\01" "\7f\06\41\00\0b") "malformed mutability")
-(assert_malformed (module binary "\00asm" "\01\00\00\00" "\06\06\01" "\7f\08\41\00\0b") "malformed mutability")
+;; The bit 0x08 next to the one for mutable globals
+(module binary "\00asm" "\01\00\00\00" "\06\0b\02" "\7f\08\41\00\0b" "\7f\09\41\00\0b")
+(assert_malformed (module binary "\00asm" "\01\00\00\00" "\06\06\01" "\7f\0a\41\00\0b") "malformed mutability")
+(assert_malformed (module binary "\00asm" "\01\00\00\00" "\06\06\01" "\7f\04\41\00\0b") "malformed mutability")
