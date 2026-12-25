@@ -33,7 +33,7 @@ Optional standalone shards for HTTP, codegen, component composition, binary opti
 | Shard | Purpose |
 | --- | --- |
 | [`awsm-wasi-http`](https://github.com/awsm-cr/awsm-wasi-http) | `wasi:http` 0.2 and 0.3: a server for components, and a client that only reaches what a policy allows |
-| [`awsm-bindgen`](https://github.com/awsm-cr/awsm-bindgen) | WIT-to-Crystal strongly-typed bindings generator (`record`, `enum`, `flags`, `variant`, `resource`, `stream`/`future`) |
+| [`awsm-bindgen`](https://github.com/awsm-cr/awsm-bindgen) | Generates typed Crystal bindings from WIT, for hosts of components |
 | [`awsm-compose`](https://github.com/awsm-cr/awsm-compose) | WebAssembly Component Model composer and `plug`-style auto-wiring tool |
 | [`awsm-opt`](https://github.com/awsm-cr/awsm-opt) | Wasm-to-Wasm binary optimizer (`O0`–`Oz`), dead-function elimination, custom-section stripping, and gas metering |
 | [`awsm-aot`](https://github.com/awsm-cr/awsm-aot) | Content-addressed AOT compiled machine-code cache (`.awsm-aot`) and Fiber-safe `DiskCache` for `awsm-jit` |
