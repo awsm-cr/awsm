@@ -152,13 +152,19 @@ The unfinished proposal shared-everything-threads is off unless you pass `shared
 - A guest whose threads race for the same object, table or global gets a value that one of them wrote, never a mixture or an address that is none. What it makes of that is its own affair.
 - Threads of components run on after the call that started them, until `Component::Store#close`.
 
+### Signals
+
+Most accesses to a memory have no bounds check in code. The memory reserves all the address space that they can reach, and the processor reports those that hit a part which is not in use. awsm handles the signals `SEGV` and `BUS` for that, in the whole process. The handler only takes what comes from generated code and hits the reservation of the memory in use, and passes everything else to the handler that was there before. A program that replaces the handler dies when a guest goes out of bounds, instead of getting an error. If you cannot rule that out, compile with `-Dawsm_explicit_bounds_checks`, which compares every address and touches no signal.
+
+A guest can cause such faults on purpose. Each costs some 50 to 200 µs, like any other trap a guest ends with, and ends the call from the host.
+
 ### Side channels
 
 Processors guess how branches go and run ahead. A guest can use that to read what it has no right to, and learn it from how long later accesses take. **Nothing here is complete protection. If other data in the process matters, run hostile guests in a process of their own**, best with one guest, or guests of one owner, in each.
 
 What awsm does by default:
 
-- **Bounds that were guessed wrong (Spectre variant 1).** Every memory with 32-bit addresses owns more than 4 GiB of address space, whatever its size: as much as an address and an offset of up to 32 MiB can lead to. What is not in use of it is inaccessible, so a wrong guess finds nothing there. For higher offsets, memories with 64-bit addresses, tables, arrays, `br_table`, and what bulk instructions copy, the address or index also becomes harmless without a branch: zero, or a place in bounds. Code that needs no check since an earlier one covers it uses the address that one cleared. All of this holds in both tiers and on both architectures. The checks themselves are always made.
+- **Bounds that were guessed wrong (Spectre variant 1).** Every memory with 32-bit addresses owns more than 4 GiB of address space, whatever its size: as much as an address and an offset of up to 32 MiB can lead to. What is not in use of it is inaccessible, so a wrong guess finds nothing there. For higher offsets, memories with 64-bit addresses, tables, arrays, `br_table`, and what bulk instructions copy, the address or index also becomes harmless without a branch: zero, or a place in bounds. Code that needs no check since an earlier one covers it uses the address that one cleared. All of this holds in both tiers and on both architectures.
 - **Types that were guessed wrong.** The same is done to references after casts and to caught exceptions, and to functions before indirect calls, after comparing their type and instance.
 - **Code after a jump.** Returns and indirect jumps are followed by instructions that processors do not run past.
 - **Exact clocks.** WASI's clocks advance in steps of 5 µs. `WASI::Config#clock_resolution` changes that, and one millisecond is enough for most programs. This only slows attacks down: programs can average over many attempts, count in a second thread if they share a memory, look at the times of files in a directory they may write to, or ask a server.

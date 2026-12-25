@@ -1,0 +1,69 @@
+name: Benchmark
+
+# Compares generated code with and without guards against speculative execution, and with wasmtime.
+# The runners are shared machines: look at several runs before you believe a difference of a few percent.
+on:
+  workflow_dispatch:
+    inputs:
+      jit:
+        description: Another branch or commit of awsm-jit to compare with, and of awsm-asm and awsm-runtime if they have one of that name
+        default: ""
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: ${{ matrix.tier }} (${{ matrix.target.os }})
+    runs-on: ${{ matrix.target.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [optimized, baseline]
+        target:
+          - { os: ubuntu-latest, wasmtime: x86_64-linux }
+          - { os: ubuntu-24.04-arm, wasmtime: aarch64-linux }
+          - { os: macos-15-intel, wasmtime: x86_64-macos }
+    env:
+      WASMTIME: wasmtime-v52.0.1-${{ matrix.target.wasmtime }}-c-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: crystal-lang/install-crystal@v1
+        if: runner.os == 'Linux'
+        with:
+          crystal: latest
+      - if: runner.os == 'macOS'
+        run: brew install crystal
+      - run: rustup target add wasm32-unknown-unknown
+      - run: shards install
+      - name: Build
+        run: |
+          mkdir bin
+          crystal build benchmarks/compare.cr -o bin/compare
+          crystal build --release benchmarks/programs.cr -o bin/guards &
+          crystal build --release -Dawsm_no_speculation_guards benchmarks/programs.cr -o bin/unguarded &
+          curl -sSfL "https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.1/$WASMTIME.tar.xz" | tar xJ
+          [ "$RUNNER_OS" = macOS ] && libraries="-framework CoreFoundation -framework Security" || libraries="-lpthread -ldl -lm"
+          cc -O2 -I"$WASMTIME/include" benchmarks/programs.c "$WASMTIME/lib/libwasmtime.a" $libraries -o bin/wasmtime
+          wait
+          test -x bin/guards && test -x bin/unguarded
+      - name: Build with the other awsm-jit
+        if: inputs.jit
+        env:
+          REF: ${{ inputs.jit }}
+        run: |
+          for shard in awsm-asm awsm-jit awsm-runtime; do
+            git clone -q "https://github.com/awsm-cr/$shard" "other/$shard"
+            git -C "other/$shard" checkout -q "$REF" 2>/dev/null || { [ $shard != awsm-jit ] && continue; }
+            rm -rf "lib/$shard"
+            mv "other/$shard" "lib/$shard"
+          done
+          crystal build --release benchmarks/programs.cr -o bin/other
+      - name: Compare
+        shell: bash
+        run: |
+          (sysctl -n machdep.cpu.brand_string || lscpu | grep 'Model name') 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY"
+          other=$(ls bin/other 2>/dev/null || true)
+          bin/compare bin/unguarded bin/guards $other bin/wasmtime --tier ${{ matrix.tier }} --rounds 16 --markdown | tee -a "$GITHUB_STEP_SUMMARY"
