@@ -81,11 +81,12 @@ end
 | `#max_memory_pages`, `#max_table_elements` | 4 GiB, ten million | Each memory or table |
 | `#max_total_memory` | 8 GiB | All memories and tables of a store |
 | `#max_array_size`, `#max_object_memory` | 1 GiB, 4 GiB | One array; all garbage collected objects of a store |
+| `Runtime::MemoryBudget` | none, 2 GiB for `wasi:http` handlers | Memory of all stores that were created with it |
 | `Component::Store#max_handles`, `#max_threads`, `#max_instances` | 1,000,000, 10,000, 10,000 | Handles, threads and instances of components |
 | `Component::Store#max_call_size` | 256 MiB | Values passed in one call between components or to the host |
 | `WASI::Config#max_descriptors` | 1024 | Open files and sockets, calls in progress, and closing connections |
 
-Limits are for each store, so also limit how many guests run at the same time. Time that a guest spends waiting for the host does not count as instructions: use a time limit as well.
+Limits are for each store, so share a `MemoryBudget` between them, and also limit how many guests run at the same time. Time that a guest spends waiting for the host does not count as instructions: use a time limit as well.
 
 - **Loading and compiling** do not count as instructions. `#max_compile_work` bounds them in units that take some ten to hundred nanoseconds each: a megabyte of ordinary code needs about a million to load and two million more to compile completely, but a hostile module can ask for hundreds of times that. To stop them after some time, load in the block of `WorkLimit#apply` and call `WorkLimit#interrupt` from another fiber or thread. A function whose compilation was stopped is as if it had never been called, and other stores can still use the module. Their memory is not limited, except by the work and the size of the input, so limit that too.
 - **Gas metering** by `awsm-opt` is for deterministic prices, not a replacement for `max_instructions`. Its counter belongs to an instance, so every thread that a program starts with `wasi-threads` gets a full one. If the module exports its counter, whoever can use the exports can change it.
@@ -99,9 +100,22 @@ Limits are for each store, so also limit how many guests run at the same time. T
 
 ### Serving
 
-- Set `ComponentHandler#time_limit`, or `--timeout` for `awsm serve`. There is no default, and requests that never finish would occupy all connections.
-- `serve` handles up to 256 connections at a time, each of whose instances may use `--max-memory`, which is 256 MiB by default. Lower it, or make sure that the host has that much.
-- Put a reverse proxy in front of it that limits clients. One that sends its request slowly keeps a connection for as long as it sends anything.
+`awsm serve` and the classes behind it have limits without being told. Each can be changed, or switched off with `none` or `nil`:
+
+| `awsm serve` | In code | Default | Bounds |
+| --- | --- | --- | --- |
+| `--timeout` | `ComponentHandler#time_limit`, `ComponentFilter#time_limit` | 30 seconds | Time from a request to the end of its response, including compiling |
+| `--max-total-memory` | `#memory_budget` of both | 2 GiB | Memory of the instances of all requests together. `serve` has one budget for the handler and its filters; in code, give them the same one |
+| `--max-memory` | `ExecutionLimits` | 256 MiB, in code 8 GiB | Memory of one instance |
+| `--max-connections` | `Server.new` | 256 | Requests at a time. Others wait |
+| | `Server#head_timeout` | 10 seconds | Time for the head of a request |
+| `--min-rate` | `Server#minimum_rate`, `#idle_timeout` | 240 bytes per second, 60 seconds | Clients slower than this may keep the server waiting for that time altogether, separately for sending and receiving |
+| | `Server#max_request_body` | 64 MiB | Body of a request, which is never held in memory as a whole |
+
+- Requests that find no memory left fail with status 500. One that uses a lot can cause that for others, so keep `--max-memory` well below `--max-total-memory`.
+- The budget counts memories, tables, objects, and estimates for handles, threads and passed values. It does not count machine code, which all requests share, and the rest of the process. Leave room for that.
+- Responses that take longer than the time limit on purpose, such as streams of events and large downloads, need a higher one.
+- Nothing limits a single client, which can still use up all connections. Put a reverse proxy in front that does.
 
 ### Command line
 
