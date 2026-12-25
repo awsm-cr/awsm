@@ -3,8 +3,9 @@
 #
 # Prints for each file, separated by tabs: START and the file, then DONE, the
 # file, the verdict, a message, the milliseconds it took and the most memory
-# the process had until then, in KiB. Verdicts are `accepted`, `rejected` and
-# `BUG`, which is for anything that must never happen.
+# the process had until then, in KiB. If the first argument is `--shared-everything`,
+# modules may use the shared-everything-threads proposal. Verdicts are `accepted`,
+# `rejected` and `BUG`, which is for anything that must never happen.
 require "../src/awsm"
 
 module Fuzz
@@ -18,6 +19,9 @@ module Fuzz
   LIMITS = Runtime::ExecutionLimits.new(max_instructions: 200_000_u64, max_memory_pages: 64_u64, max_table_elements: 10_000_u64,
     max_array_size: 1_u64 << 20, max_object_memory: 16_u64 << 20, max_total_memory: 16_u64 << 20)
   NUMBERS = {0_u64, 1_u64, UInt64::MAX, 0x8000000080000000_u64, 0x7fffffff7fffffff_u64, 65535_u64}
+
+  # Whether modules may use the shared-everything-threads proposal.
+  SHARED_EVERYTHING = ARGV.first? == "--shared-everything"
 
   def check(file : String) : Nil
     contents = File.open(file, &.getb_to_end)
@@ -43,9 +47,9 @@ module Fuzz
   end
 
   private def check(mod : AST::Module) : Nil
-    Validation::Validator.validate(mod)
+    Validation::Validator.validate(mod, shared_everything: SHARED_EVERYTHING)
     claim("encoded module") do
-      Validation::Validator.validate(Binary::Parser.parse(Binary::Encoder.encode(mod)))
+      Validation::Validator.validate(Binary::Parser.parse(Binary::Encoder.encode(mod)), shared_everything: SHARED_EVERYTHING)
     end
     run(mod)
   end
@@ -78,7 +82,7 @@ module Fuzz
     steps = [] of String
     instance = nil.as(Runtime::ModuleInstance?)
     step = attempt do
-      instance = Runtime::ModuleInstance.new(Runtime::Store.new, Runtime::CompiledModule.new(mod, tier), imports(mod), LIMITS)
+      instance = Runtime::ModuleInstance.new(Runtime::Store.new, Runtime::CompiledModule.new(mod, tier, shared_everything: SHARED_EVERYTHING), imports(mod), LIMITS)
       "instantiated"
     end
     return steps unless step
@@ -168,7 +172,8 @@ module Fuzz
       case descriptor = import.descriptor
       in AST::Import::FunctionImport
         type = mod.types.func_type(descriptor.type_idx)
-        linker.define_host_function(import.module_name, import.name, type) do
+        shared = mod.types[descriptor.type_idx].shared?
+        linker.define_host_function(import.module_name, import.name, type, shared: shared) do
           type.results.types.map { |result| default(mod, result) || raise Error::Trap.new("no value for import") }
         end
       in AST::Import::TableImport
@@ -194,6 +199,7 @@ module Fuzz
 end
 
 ARGV.each do |file|
+  next if file.starts_with?("--")
   puts "START\t#{file}"
   STDOUT.flush
   started = Time.instant

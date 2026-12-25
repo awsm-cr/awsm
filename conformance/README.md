@@ -43,7 +43,10 @@ python3 conformance/differential.py ./differential --seed 1
 ```sh
 crystal build conformance/fuzz.cr -o fuzz
 python3 conformance/fuzz.py ./fuzz --seed 1 --seeds conformance/.work/json --keep broken
+python3 conformance/fuzz.py ./fuzz --shared-everything --seed 1 --seeds conformance/.work/shared-everything-json --keep broken
 ```
+
+With `--shared-everything`, modules and WAT may use the shared-everything-threads proposal. `wasm-tools` 1.264.0 is behind it in some places, which `OLDER` and `UNCHECKED` list.
 
 Some of the modules it starts from are written for this. Those of `unwinding.py` keep references in locals while exceptions pass, and those of `bounds.py` access memories, tables and arrays near their ends, or call and cast with nearly the right type. The value stack is filled with a recognizable address before each call, so that a value nobody has written is not taken for null. With `--keep`, files that fail are kept.
 
