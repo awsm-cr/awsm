@@ -1,6 +1,6 @@
 name: Conformance
 
-# Runs the official WebAssembly testsuite. Other shards call this to test their
+# Runs the official testsuites of WebAssembly and of its threads proposal. Other shards call this to test their
 # changes as part of awsm:
 #
 #     jobs:
@@ -75,14 +75,16 @@ jobs:
         with:
           path: awsm/conformance/.work
           key: testsuite-${{ env.WASM_TOOLS_VERSION }}-${{ hashFiles('awsm/conformance/run.py') }}
-      - name: Run the testsuite in every mode
+      - name: Run the testsuites in every mode
         working-directory: awsm
         run: |
           status=0
-          for mode in default metered baseline optimized encode text; do
-            echo "::group::$mode"
-            python3 conformance/run.py ./wast_runner --mode $mode || status=1
-            echo "::endgroup::"
+          for suite in core threads; do
+            for mode in default metered baseline optimized encode text; do
+              echo "::group::$suite $mode"
+              python3 conformance/run.py ./wast_runner --suite $suite --mode $mode || status=1
+              echo "::endgroup::"
+            done
           done
           exit $status
       - name: Compare random modules with wasmtime

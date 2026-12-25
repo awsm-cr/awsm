@@ -7,6 +7,8 @@ crystal build --release conformance/wast_runner.cr -o wast_runner
 python3 conformance/run.py ./wast_runner
 ```
 
+`--suite threads` runs the testsuite of the [threads proposal](https://github.com/WebAssembly/threads), which is not part of WebAssembly 3.0. It includes the core testsuite as it was some years ago. 30 of its assertions expect modules to be rejected that WebAssembly 3.0 accepts or rejects for another reason; `run.py` lists each with the reason, and fails if one of them passes.
+
 It needs [`wasm-tools`](https://github.com/bytecodealliance/wasm-tools) 1.264.0. `--mode` selects what is tested:
 
 | Mode | |
@@ -21,7 +23,7 @@ Every command of every script must pass, including the text of trap messages. Th
 
 ## Random modules
 
-`differential.py` finds what the testsuite does not cover. It generates modules, half of them with `wasm-tools smith` and half with `dense.py`, whose functions compute with few locals like compiled programs do, and calls every function they export with random arguments. Both tiers, with and without metering, must return the same and leave the same state behind. A sample of the calls is repeated in [`wasmtime`](https://github.com/bytecodealliance/wasmtime) 52.0.1, which must agree on results and trap reasons.
+`differential.py` finds what the testsuite does not cover. It generates modules, half of them with `wasm-tools smith` and half with `dense.py`, whose functions compute with few locals like compiled programs do, and calls every function they export with random arguments. Both tiers, with and without metering, must return the same and leave the same state behind. Half of the modules of `dense.py` use atomic instructions, and some of `wasm-tools smith` do. A sample of the calls is repeated in [`wasmtime`](https://github.com/bytecodealliance/wasmtime) 52.0.1, which must agree on results and trap reasons.
 
 ```sh
 crystal build --release conformance/differential.cr -o differential
@@ -30,4 +32,4 @@ python3 conformance/differential.py ./differential --seed 1
 
 ## CI
 
-CI runs all modes and new random modules on `aarch64` and `x86_64`, for this shard and for those it consists of. They use the reusable workflow [`conformance.yml`](../.github/workflows/conformance.yml), which tests a change to one shard together with the current state of the others.
+CI runs both suites in all modes, and new random modules on `aarch64` and `x86_64`, for this shard and for those it consists of. They use the reusable workflow [`conformance.yml`](../.github/workflows/conformance.yml), which tests a change to one shard together with the current state of the others.

@@ -110,7 +110,7 @@ class Function:
             return self.constant(t)
         if depth <= 0 or chance < .3:
             return self.get(t)
-        if self.atomic and t in WIDTHS and pick.random() < .15:
+        if self.atomic and t in WIDTHS and pick.random() < .3:
             return self.atomic_value(t, depth)
         if chance < .5:
             return f"(select {self.value(t, depth - 1)} {self.value(t, depth - 1)} {self.value('i32', depth - 1)})"
@@ -147,15 +147,18 @@ class Function:
                 # Nothing notifies it, so it is not equal or times out.
                 return f"(memory.atomic.wait{other[1:]} {self.atomic_address(0)} {self.value(other, 0)} (i64.const {pick.choice([0, 1000])}))"
             return f"(memory.atomic.notify {self.atomic_address(depth - 1)} {self.value('i32', depth - 1)})"
-        operation, unsigned = pick.choice(ATOMIC), "_u" if width else ""
+        operation, unsigned = "cmpxchg" if pick.random() < .3 else pick.choice(ATOMIC), "_u" if width else ""
         if operation == "load":
             return f"({t}.atomic.load{width}{unsigned} {self.atomic_address(depth - 1)})"
         name = f"{t}.atomic.rmw{width}.{operation}{unsigned}"
-        if operation == "cmpxchg" and pick.random() < .7:
-            # Expects what is there, but for bits that a narrow access ignores.
+        if pick.random() < .7:
+            # Shows what was read and what was written. An exchange expects what
+            # is there, but for bits that a narrow access ignores.
             place = f"(i32.const {8 * pick.randrange(64)})"
-            expected = f"({t}.or ({t}.atomic.load{width}{unsigned} {place}) ({t}.const {pick.choice([0, 1 << 30]) if width else 0}))"
-            return f"({name} {place} {expected} {self.value(t, depth - 1)})"
+            load = f"({t}.atomic.load{width}{unsigned} {place})"
+            ignored = pick.choice([0, 1 << (40 if t == "i64" else 30)]) if width else 0
+            expected = f"({t}.or {load} ({t}.const {ignored}))" if operation == "cmpxchg" else ""
+            return f"({t}.xor ({name} {place} {expected} {self.value(t, depth - 1)}) {load})"
         operands = [self.value(t, depth - 1) for _ in range(2 if operation == "cmpxchg" else 1)]
         return f"({name} {self.atomic_address(depth - 1)} {' '.join(operands)})"
 
