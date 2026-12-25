@@ -106,7 +106,12 @@ awsm run --timeout 10 --fuel 1000000000 --max-memory 64 --max-resources 64 untru
 
 ### Threads
 
-Give every thread of the operating system a store of its own. Compiled modules and components, shared memories, and the directories of a `Config` may be used from several at a time. Stores, and the tables, globals and unshared memories in them, may not: using one from two threads at once can corrupt memory.
+Everything may be used from several threads. Compiled modules and components, shared memories, and the directories of a `Config` are used in parallel. A store lets one fiber in at a time, whatever thread it is on, and the others when that one waits. This includes the tables, globals and functions in it.
+
+- To run guests in parallel, give each a store of its own.
+- A host function that blocks its thread without letting other fibers run, for example in a C library, keeps everyone else out of its store.
+- `Memory#read` and `#write` do not wait for the store. They never leave the memory, but on another thread than the guest's they may see or leave a value that is half written.
+- Do not resume fibers in other ways than through Crystal's scheduler, `Channel` and the like: a fiber gives up its stores in `Fiber.suspend`.
 
 ### Names and messages
 
