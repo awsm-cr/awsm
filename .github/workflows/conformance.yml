@@ -71,6 +71,7 @@ jobs:
         run: |
           crystal build --release conformance/wast_runner.cr -o wast_runner
           crystal build --release conformance/differential.cr -o differential
+          crystal build conformance/fuzz.cr -o fuzz
       - uses: actions/cache@v4
         with:
           path: awsm/conformance/.work
@@ -92,3 +93,13 @@ jobs:
         working-directory: awsm
         # Different modules every time. The log has the seed to repeat a run with.
         run: python3 conformance/differential.py ./differential --seed ${{ github.run_number }}0000
+      - name: Try broken modules, components and WIT
+        if: success() || failure()
+        working-directory: awsm
+        run: python3 conformance/fuzz.py ./fuzz --seed ${{ github.run_number }} --count 4000 --seeds conformance/.work/json --keep broken
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: broken-${{ matrix.platform }}
+          path: awsm/broken
+          if-no-files-found: ignore

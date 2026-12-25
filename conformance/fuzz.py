@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Tries to break awsm with input that is almost right.
+
+Changes modules, components, WAT and WIT at random and gives them to every parser and
+validator. awsm must accept or reject each within bounds on time and memory. What
+it accepts must still be valid after awsm encodes it, and modules must run the
+same with both tiers. `wasm-tools` must agree about what is valid.
+
+Starts from files that `wasm-tools smith`, dense.py, unwinding.py and bounds.py generate, and from those in
+the directories given with --seeds. Input depends only on --seed and on them.
+Needs `wasm-tools` on PATH (or WASM_TOOLS).
+"""
+import argparse, collections, concurrent.futures as futures, os, random, re, shutil, subprocess, sys, tempfile, time
+
+import bounds, dense, mutate, unwinding
+
+KINDS = ["core", "component", "wat", "component.wat", "wit"]
+# What awsm implements.
+FEATURES = {"core": "wasm3,threads", "component": "all"}
+# Where wasm-tools is known to differ from the specification or from what awsm
+# promises: the extension, what the file has to contain and why that is fine.
+DIFFERENCES = [
+    (".wat", rb"\A[^(]*\Z", "a file without fields, which is a module because the parentheses around fields may be left out"),
+    (".wat", rb"\((data|elem)(\s|\(;.*?;\)|\$\S+)*\d", "a bare index in an active segment, from before there was `(memory 0)`"),
+    (".wat", rb"\\u\{[0-9a-fA-F_]*(__|_\})|\\u\{_", "misplaced underscores in an escaped character"),
+    (".wat", rb"""\(@[^\s"();]+\"""", "a string right after the name of an annotation, which the specification allows"),
+    (".component.wat", rb"\A(\s|;;[^\n]*|\(;.*?;\))*(\((?!component)|\Z)", "what is not in `(component)` is a core module to wasm-tools"),
+    (".component.wat", rb"\(type \w+\) \((param|result)", "a function type written twice, differently, in the type of a module"),
+    (".component.wat", rb"\(canon lower [$\d]", "an index that is not in `(func)`, as the grammar of components has it"),
+    (".wit", rb"package\s+[^;{]*:[^;{]*:", "nested namespaces, which wasm-tools does not know"),
+    (".wit", rb"@\d+\.\d+\.\d+[-+][;\s{/]", "an empty pre-release or build, which semantic versions cannot have"),
+    (".wit", rb"[@=]\s*\d+\.\d+\.\d+[-+][\w.+-]*\.[a-z]\w*", "a word after a dot in the pre-release of a version, which wasm-tools takes for something else"),
+    (".wit", rb"@external-id\([^)]*\)\s*use\b", "an external id on `use`, which wasm-tools ignores"),
+]
+# Files of each kind to start from.
+MAX_SEEDS = 3000
+# Bounds for one file. Machines that run CI are slow and have other things to do.
+SECONDS, MEGABYTES = 20, 1500
+
+
+def kind_of(name, data):
+    if name.endswith(".wit"):
+        return "wit"
+    if name.endswith((".wat", ".wast")):
+        return "component.wat" if re.match(rb"\s*(;;[^\n]*\s*)*\(component", data) else "wat"
+    return "core" if data[4:8] == b"\1\0\0\0" else "component"
+
+
+def smith(tools, pick):
+    """A random module, some of whose functions are sometimes invalid."""
+    options = [
+        "--ensure-termination", "--gc-enabled=true", "--exceptions-enabled=true", "--tail-call-enabled=true", "--memory64-enabled=true",
+        "--threads-enabled=true", "--relaxed-simd-enabled=true", "--custom-page-sizes-enabled=false", "--wide-arithmetic-enabled=false",
+        "--export-everything=true", "--canonicalize-nans=true", "--max-memories=3", "--max-tables=3",
+        f"--allow-invalid-funcs={str(pick.random() < .3).lower()}", f"--max-instructions={pick.choice([30, 200])}"]
+    process = subprocess.run([tools, "smith", *options], input=pick.randbytes(pick.choice([200, 1000, 4000])), capture_output=True)
+    return process.stdout if process.returncode == 0 else None
+
+
+def smith_package(tools, pick):
+    """The text of random WIT packages, and a component for one of their worlds. Either can be None."""
+    def tool(*arguments, data=None):
+        process = subprocess.run([tools, *arguments], input=data, capture_output=True)
+        return process.stdout if process.returncode == 0 else None
+    with tempfile.TemporaryDirectory() as directory:
+        package, module = os.path.join(directory, "package.wasm"), os.path.join(directory, "module.wasm")
+        tool("wit-smith", "-o", package, data=pick.randbytes(3000))
+        text = tool("component", "wit", package)
+        world = re.search(rb"^world ([\w-]+)", text or b"", re.M)
+        if not world:
+            return text, None
+        tool("component", "embed", "--dummy", "-w", world[1].decode(), package, "-o", module)
+        # What is in annotations does not matter to awsm, but does to wasm-tools.
+        return text, tool("strip", "-", data=tool("component", "new", module))
+
+
+def gather(tools, directories, count, seed, pool):
+    """Files to start from, by kind."""
+    seeds = collections.defaultdict(list)
+    for directory in directories:
+        for root, folders, names in os.walk(directory):
+            folders.sort()
+            for name in sorted(names):
+                path = os.path.join(root, name)
+                if name.endswith((".wasm", ".wat", ".wit")) and 8 < os.path.getsize(path) < 20_000:
+                    with open(path, "rb") as file:
+                        data = file.read()
+                    seeds[kind_of(name, data)].append(data)
+    picks = [random.Random(f"{seed} seed {number}") for number in range(count)]
+    for number, data in enumerate(pool.map(lambda pick: smith(tools, pick), picks)):
+        if data:
+            seeds["core"].append(data)
+    for text, component in pool.map(lambda pick: smith_package(tools, pick), picks):
+        seeds["wit"] += [text] if text else []
+        seeds["component"] += [component] if component else []
+    for number in range(count // 4):
+        seeds["wat"].append(dense.module(seed + number).encode())
+        seeds["wat"].append(bounds.module(seed + number).encode())
+        seeds["wat"].append(unwinding.module(seed + number).encode())
+    text = lambda data: subprocess.run([tools, "print", "-"], input=data, capture_output=True).stdout
+    for kind, target in (("core", "wat"), ("component", "component.wat")):
+        some = seeds[kind][::max(1, len(seeds[kind]) // 1000)]
+        seeds[target] += [printed for printed in pool.map(text, some) if printed]
+    return seeds
+
+
+def keep_valid(runner, seeds, seed, directory, pool):
+    """Drops most of the invalid files, from which few steps lead anywhere new."""
+    pick, paths = random.Random(seed), {}
+    for kind, files in seeds.items():
+        for number, data in enumerate(pick.sample(files, min(len(files), MAX_SEEDS))):
+            path = os.path.join(directory, f"seed{number}-{kind.split('.')[0]}.{'wasm' if kind in ('core', 'component') else kind}")
+            with open(path, "wb") as file:
+                file.write(data)
+            paths[path] = kind, data
+    names, kept = list(paths), collections.defaultdict(list)
+    for results in pool.map(lambda batch: run(runner, batch), [names[i:i + 50] for i in range(0, len(names), 50)]):
+        for path, (verdict, message) in results.items():
+            kind, data = paths[path]
+            if verdict == "BUG":
+                print("FAILED before any change:", kind, message)
+            if verdict != "rejected" or len(data) % 10 == 0:
+                kept[kind].append(data)
+    return kept
+
+
+def generate(seeds, kind, number, seed, directory):
+    pick = random.Random(f"{seed} {kind} {number}")
+    data, other = pick.choice(seeds[kind]), pick.choice(seeds[kind])
+    if kind in ("core", "component"):
+        for _ in range(pick.choice([1, 1, 2, 3])):
+            data = mutate.mutate_binary(pick, data, other)
+        extension = "wasm"
+    else:
+        data = mutate.mutate_text(pick, data.decode("utf8", "replace"), other.decode("utf8", "replace"), kind != "wit").encode("utf8", "replace")
+        extension = kind
+    path = os.path.join(directory, f"{number}-{kind.split('.')[0]}.{extension}")
+    with open(path, "wb") as file:
+        file.write(data)
+    return path
+
+
+def run(runner, paths):
+    """Runs awsm on *paths*, again without the ones that stop it. Returns {path: (verdict, message)}."""
+    results, base = {}, 0
+    while paths:
+        process = subprocess.Popen([runner, *paths], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            output, errors = process.communicate(timeout=SECONDS + 2 * len(paths))
+            end = f"exit status {process.returncode}: {errors.decode('utf8', 'replace')[-400:]}"
+        except subprocess.TimeoutExpired:
+            process.kill()
+            output, _ = process.communicate()
+            end = "takes too long"
+        current, peak = None, 0
+        for line in output.decode("utf8", "replace").split("\n"):
+            fields = line.split("\t")
+            if fields[0] == "START" and len(fields) == 2:
+                current = fields[1]
+            elif fields[0] == "DONE" and len(fields) == 6:
+                verdict, message, elapsed, memory = fields[2], fields[3], int(fields[4]), int(fields[5]) // 1024
+                if elapsed > SECONDS * 1000:
+                    verdict, message = "BUG", f"took {elapsed} ms"
+                if memory - peak > MEGABYTES:
+                    verdict, message = "BUG", f"took {memory - peak} MB"
+                peak = max(peak, memory)
+                results[fields[1]] = verdict, message
+                current = None
+        remaining = [path for path in paths if path not in results]
+        if current:
+            results[current] = "BUG", end
+            remaining.remove(current)
+        if len(remaining) == len(paths):
+            sys.exit(f"The runner does not work: {end}")
+        paths = remaining
+    return results
+
+
+def judge(tools, path):
+    """What wasm-tools thinks: nil if *path* is valid, or why it is not."""
+    if path.endswith(".wit"):
+        command = [tools, "component", "wit", "--all-features", path]
+    else:
+        command = [tools, "validate", "--features", FEATURES["component" if "component" in os.path.basename(path) else "core"], path]
+    try:
+        process = subprocess.run(command, capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return "timeout"
+    return None if process.returncode == 0 else re.sub(r"\s+", " ", process.stderr.decode("utf8", "replace"))[:300]
+
+
+def explained(path):
+    """Whether a disagreement about *path* is one of DIFFERENCES."""
+    with open(path, "rb") as file:
+        data = file.read()
+    return any(path.endswith(extension) and re.search(pattern, data, re.S) for extension, pattern, _ in DIFFERENCES)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("runner", help="binary built from conformance/fuzz.cr")
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--count", type=int, default=5000, help="files to try")
+    parser.add_argument("--kinds", default=",".join(KINDS))
+    parser.add_argument("--seeds", action="append", default=[], help="directory with files to start from")
+    parser.add_argument("--generate", type=int, default=200, help="modules to generate to start from")
+    parser.add_argument("--keep", default="", help="directory for the files that fail")
+    parser.add_argument("-j", type=int, default=os.cpu_count())
+    parser.add_argument("--show", type=int, default=40, help="failures to print")
+    options = parser.parse_args()
+    tools = os.environ.get("WASM_TOOLS") or shutil.which("wasm-tools") or sys.exit("wasm-tools not found")
+    runner, counts, failures = os.path.abspath(options.runner), collections.Counter(), []
+    with tempfile.TemporaryDirectory() as directory, futures.ThreadPoolExecutor(options.j) as pool:
+        seeds = gather(tools, options.seeds, options.generate, options.seed, pool)
+        seeds = keep_valid(runner, seeds, options.seed, directory, pool)
+        kinds = [kind for kind in options.kinds.split(",") if seeds[kind]]
+        print("starting from", ", ".join(f"{len(seeds[kind])} {kind}" for kind in kinds), flush=True)
+        paths = [generate(seeds, kinds[number % len(kinds)], number, options.seed, directory) for number in range(options.count)]
+        batches = [paths[i:i + 50] for i in range(0, len(paths), 50)]
+        results = {}
+        for some in pool.map(lambda batch: run(runner, batch), batches):
+            results.update(some)
+        for path, problem in zip(paths, pool.map(lambda path: judge(tools, path), paths)):
+            verdict, message = results[path]
+            counts[os.path.basename(path).split("-")[1], verdict] += 1
+            if verdict == "BUG":
+                failures.append((path, message))
+            elif (verdict == "accepted") == (problem is None):
+                continue
+            elif explained(path):
+                counts["explained", "difference"] += 1
+            elif verdict == "accepted":
+                failures.append((path, f"accepted, but wasm-tools says: {problem}"))
+            else:
+                failures.append((path, f"rejected, but wasm-tools accepts it: {message}"))
+        if options.keep and failures:
+            os.makedirs(options.keep, exist_ok=True)
+            for path, _ in failures:
+                shutil.copy(path, options.keep)
+    for path, message in failures[:options.show]:
+        print("FAILED", os.path.basename(path), message)
+    for (name, verdict), count in sorted(counts.items()):
+        print(f"{name:26}{verdict:10}{count:8}")
+    print(f"{len(paths)} files, {len(failures)} failures, seed {options.seed}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

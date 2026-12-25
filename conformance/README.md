@@ -30,6 +30,21 @@ crystal build --release conformance/differential.cr -o differential
 python3 conformance/differential.py ./differential --seed 1
 ```
 
+## Broken input
+
+`fuzz.py` tries what nobody would write: modules, components, text and WIT from the testsuite and from `wasm-tools smith`, with a few bytes, tokens or expressions changed. For each file
+
+- awsm must accept it or raise `Awsm::Error::Base`, within limits of time and memory. Anything else is a bug.
+- awsm must accept it if and only if `wasm-tools validate` does. Known differences are explained in `DIFFERENCES`, all of them in favour of the specification or without effect on programs.
+- if it is accepted, it must do the same in both tiers, and leave the same state behind after every call.
+
+```sh
+crystal build conformance/fuzz.cr -o fuzz
+python3 conformance/fuzz.py ./fuzz --seed 1 --seeds conformance/.work/json --keep broken
+```
+
+Some of the modules it starts from are written for this. Those of `unwinding.py` keep references in locals while exceptions pass, and those of `bounds.py` access memories, tables and arrays near their ends, or call and cast with nearly the right type. The value stack is filled with a recognizable address before each call, so that a value nobody has written is not taken for null. With `--keep`, files that fail are kept.
+
 ## CI
 
-CI runs both suites in all modes, and new random modules on `aarch64` and `x86_64`, for this shard and for those it consists of. They use the reusable workflow [`conformance.yml`](../.github/workflows/conformance.yml), which tests a change to one shard together with the current state of the others.
+CI runs both suites in all modes, new random modules and new broken files on `aarch64` and `x86_64`, for this shard and for those it consists of. They use the reusable workflow [`conformance.yml`](../.github/workflows/conformance.yml), which tests a change to one shard together with the current state of the others.
