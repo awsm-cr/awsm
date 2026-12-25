@@ -14,8 +14,9 @@ module Programs
     Result.new(output.to_s, status.success? ? "" : "#{status}\n#{error}")
   end
 
-  # Compilers that run at the same time. Each needs more than a gigabyte.
-  private COMPILERS = 2
+  # Compilers that run at the same time. Each needs five gigabytes, and the machines that
+  # GitHub offers have 16, of which other things need some.
+  private COMPILERS = ENV["CI"]? ? 1 : 2
 
   # Runs every program and returns their results in the same order.
   def self.run_all(paths : Array(String), directory : String = ROOT) : Array(Result)
