@@ -9,3 +9,4 @@
 /shard.lock
 shard.override.yml
 /conformance/.work/
+__pycache__/

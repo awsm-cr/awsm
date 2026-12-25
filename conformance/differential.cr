@@ -4,7 +4,6 @@
 # Prints one line per call, with tabs between file, function, arguments and
 # result, and one that starts with DIFF if configurations disagree. Each call gets a
 # new instance. Numbers are printed as `type:bits`.
-require "digest/md5"
 require "../src/awsm"
 include Awsm
 
@@ -52,7 +51,7 @@ def state(instance : Runtime::ModuleInstance) : String
     when Runtime::Memory
       bytes = Bytes.new(export.byte_size.to_i)
       export.read(0, bytes)
-      Digest::MD5.hexdigest(bytes)
+      bytes.hash.to_s
     end
   end.join(' ')
 end

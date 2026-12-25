@@ -14,11 +14,19 @@ module Programs
     Result.new(output.to_s, status.success? ? "" : "#{status}\n#{error}")
   end
 
-  # Runs every program at once and yields each with its result.
+  # Compilers that run at the same time. Each needs more than a gigabyte.
+  private COMPILERS = 2
+
+  # Runs every program and returns their results in the same order.
   def self.run_all(paths : Array(String), directory : String = ROOT) : Array(Result)
+    slots = Channel(Nil).new(COMPILERS)
     channels = paths.map do |path|
       channel = Channel(Result).new(1)
-      spawn { channel.send(run(path, directory)) }
+      spawn do
+        slots.send(nil)
+        channel.send(run(path, directory))
+        slots.receive
+      end
       channel
     end
     channels.map(&.receive)

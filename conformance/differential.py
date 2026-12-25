@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compares awsm with itself and with wasmtime on random modules.
 
-`wasm-tools smith` generates modules. Every function they export runs with random
+`wasm-tools smith` generates half of the modules and dense.py the others. Every function they export runs with random
 arguments, compiled by each tier, with and without metering. Results, traps and
 the state left behind must agree. A sample of the calls is repeated in wasmtime,
 which must return the same or trap for the same reason.
@@ -10,6 +10,8 @@ Modules depend only on --seed, so failures can be reproduced. Needs `wasm-tools`
 and `wasmtime` on PATH (or WASM_TOOLS and WASMTIME).
 """
 import argparse, collections, concurrent.futures as futures, os, random, shutil, struct, subprocess, sys, tempfile
+
+import dense
 
 FEATURES = "gc=y,function-references=y,exceptions=y,tail-call=y,memory64=y,multi-memory=y,simd=y,extended-const=y"
 # What wasmtime calls the traps whose names differ.
@@ -25,6 +27,9 @@ def generate(tools, directory, number):
     """Writes module *number*, with features chosen by chance."""
     pick = random.Random(number)
     path = os.path.join(directory, f"{number}.wasm")
+    if number % 2:
+        subprocess.run([tools, "parse", "-", "-o", path], input=dense.module(number).encode(), check=True)
+        return path
     chance = lambda probability: str(pick.random() < probability).lower()
     command = [
         tools, "smith", "--ensure-termination", "-o", path, "--max-imports=0", "--export-everything=true", "--canonicalize-nans=true",
