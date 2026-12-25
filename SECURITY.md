@@ -86,7 +86,7 @@ end
 | `Component::Store#max_call_size` | 256 MiB | Values passed in one call between components or to the host |
 | `WASI::Config#max_descriptors` | 1024 | Open files and sockets, calls in progress, and closing connections |
 
-Limits are for each store, so share a `MemoryBudget` between them, and also limit how many guests run at the same time. Time that a guest spends waiting for the host does not count as instructions: use a time limit as well.
+Limits are for each store, so share a `MemoryBudget` between them (`Awsm::Engine.new(memory_budget: …)` does it for everything the engine runs), and also limit how many guests run at the same time. Time that a guest spends waiting for the host does not count as instructions: use a time limit as well.
 
 - **Loading and compiling** do not count as instructions. `#max_compile_work` bounds them in units that take some ten to hundred nanoseconds each: a megabyte of ordinary code needs about a million to load and two million more to compile completely, but a hostile module can ask for hundreds of times that. To stop them after some time, load in the block of `WorkLimit#apply` and call `WorkLimit#interrupt` from another fiber or thread. A function whose compilation was stopped is as if it had never been called, and other stores can still use the module. Their memory is not limited, except by the work and the size of the input, so limit that too.
 - **Gas metering** by `awsm-opt` is for deterministic prices, not a replacement for `max_instructions`. Its counter belongs to an instance, so every thread that a program starts with `wasi-threads` gets a full one. If the module exports its counter, whoever can use the exports can change it.

@@ -78,6 +78,7 @@ class Awsm::Engine
     def close : Nil
       @threads.try(&.close)
       @wasi.try(&.close)
+      runtime.store.memory_budget.try(&.retire)
     end
 
     private def fits?(type : Types::ValueType, kind : Value::Kind) : Bool

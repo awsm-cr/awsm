@@ -142,4 +142,15 @@ describe Awsm::Engine do
     expect_raises(Awsm::Error::WorkLimitExceeded) { engine.load_component(bytes) }
     engine.load_component(assemble("(component (core module (func nop)))"))
   end
+
+  it "applies its memory budget to components" do
+    budget = Awsm::Runtime::MemoryBudget.new(1000_u64)
+    engine = Awsm::Engine.new(memory_budget: budget)
+    component = engine.load_component(command("(import \"code\" (func $code (result u32)))"))
+    engine.http_handler(component).memory_budget.should be(budget)
+    engine.http_filter(component).memory_budget.should be(budget)
+    Awsm::Engine.new.http_handler(component).memory_budget.should_not be_nil
+    engine.component_linker.func("code") { |_| 0_u32 }
+    expect_raises(Awsm::Error::Trap, "budget") { engine.run_component(component, Awsm::WASI::Config.new) }
+  end
 end

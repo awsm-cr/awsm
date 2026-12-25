@@ -40,7 +40,7 @@ module Awsm
     # *http* sends its HTTP requests, which are denied without one.
     # Raises `Component::LinkError` if an import is missing or it has no `run` function.
     def run_component(component : Component::CompiledComponent, config : WASI::Config, http : WASI::HTTP::Client? = nil) : Int32
-      store = Component::Store.new(@limits, thread_context: config.thread_context)
+      store = Component::Store.new(@limits, @memory_budget, thread_context: config.thread_context)
       host = store.attach(WASI::Host.new(config))
       store.attach(WASI::HTTP::Access.new(http))
       begin
@@ -58,7 +58,8 @@ module Awsm
     end
 
     # Answers HTTP requests with a component of the `wasi:http/service` or
-    # `wasi:http/proxy` world.
+    # `wasi:http/proxy` world. Has limits of time and memory of its own, unless
+    # the engine has a `#memory_budget`.
     #
     # ```
     # handler = engine.http_handler(engine.load_component(bytes))
@@ -66,7 +67,9 @@ module Awsm
     # Awsm::WASI::HTTP::Server.new(listener) { |request| handler.call(request) }.listen
     # ```
     def http_handler(component : Component::CompiledComponent, config : WASI::Config = WASI::Config.new, http : WASI::HTTP::Client? = nil) : WASI::HTTP::ComponentHandler
-      WASI::HTTP::ComponentHandler.new(component_linker, component, config, http, @limits)
+      handler = WASI::HTTP::ComponentHandler.new(component_linker, component, config, http, @limits)
+      @memory_budget.try { |budget| handler.memory_budget = budget }
+      handler
     end
 
     # Lets a component of the `wasi:http/filter` world change what another
@@ -79,7 +82,9 @@ module Awsm
     # end
     # ```
     def http_filter(component : Component::CompiledComponent, config : WASI::Config = WASI::Config.new, http : WASI::HTTP::Client? = nil) : WASI::HTTP::ComponentFilter
-      WASI::HTTP::ComponentFilter.new(component_linker, component, config, http, @limits)
+      filter = WASI::HTTP::ComponentFilter.new(component_linker, component, config, http, @limits)
+      @memory_budget.try { |budget| filter.memory_budget = budget }
+      filter
     end
   end
 end

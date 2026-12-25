@@ -35,13 +35,18 @@ module Awsm
     # [shared-everything-threads](https://github.com/WebAssembly/shared-everything-threads).
     getter? shared_everything : Bool
 
+    # Memory that everything this engine runs may take together, or nil for any
+    # amount.
+    getter memory_budget : Runtime::MemoryBudget?
+
     # *cache_size* is how many loaded modules to keep; 0 disables the cache.
+    # Engines can share a *memory_budget*.
     #
     # *shared_everything* allows a proposal that is not finished. What uses it may
     # stop working with any new version. Threads that components start with it run
     # in `WASI::Config#thread_context`.
     def initialize(@limits : Runtime::ExecutionLimits = Runtime::ExecutionLimits.default, cache_size : Int32 = 64, *,
-                   @shared_everything : Bool = false)
+                   @shared_everything : Bool = false, @memory_budget : Runtime::MemoryBudget? = nil)
       @cache = ModuleCache.new(cache_size)
     end
 
@@ -118,7 +123,7 @@ module Awsm
       unless context.config.max_threads > 0 && WASI::Preview1::Threads.used_by?(mod)
         return build(mod, linker, context)
       end
-      threads = WASI::Preview1::Threads.new(context, mod, linker, @limits)
+      threads = WASI::Preview1::Threads.new(context, mod, linker, @limits, @memory_budget)
       begin
         Instance.new(threads.run { threads.instantiate }, context, threads)
       rescue ex
@@ -138,7 +143,7 @@ module Awsm
     end
 
     private def build(mod : Runtime::CompiledModule, linker : Runtime::Linker, context : WASI::Preview1::Context? = nil) : Instance
-      Instance.new(Runtime::ModuleInstance.new(Runtime::Store.new, mod, linker, @limits), context)
+      Instance.new(Runtime::ModuleInstance.new(Runtime::Store.new(@memory_budget), mod, linker, @limits), context)
     end
   end
 end

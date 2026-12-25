@@ -196,4 +196,19 @@ describe Awsm::Engine do
     end
     result.receive.should be_a(Awsm::Error::WorkInterrupted)
   end
+
+  it "limits the memory of all its instances together" do
+    budget = Awsm::Runtime::MemoryBudget.new(10_u64 << 16)
+    engine = Awsm::Engine.new(memory_budget: budget)
+    engine.memory_budget.should be(budget)
+    mod = engine.load_wat("(module (memory 4) (func (export \"_start\")))")
+    kept = Array.new(2) { engine.instantiate(mod) }
+    budget.used.should eq 8_u64 << 16
+    expect_raises(Awsm::Error::RuntimeError, "budget") { engine.instantiate_wasi(mod, Awsm::WASI::Config.new) }
+    kept.size.should eq 2
+
+    # Those that ended make room.
+    engine = Awsm::Engine.new(memory_budget: Awsm::Runtime::MemoryBudget.new(100_u64 << 16))
+    200.times { engine.instantiate_wasi(mod, Awsm::WASI::Config.new).run.should eq 0 }
+  end
 end
