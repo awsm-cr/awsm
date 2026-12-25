@@ -26,7 +26,48 @@ private def command(import : String, version : String = "0.2.0") : Bytes
     WAT
 end
 
+# A command that waits for a thread of its own.
+private THREADS = <<-WAT
+  (component
+    (core type $start (shared (func (param i32))))
+    (core module $libc (memory (export "memory") 1 1 shared))
+    (core instance $libc (instantiate $libc))
+    (core func $spawn (canon thread.spawn-ref shared $start))
+    (core func $parallelism (canon thread.available-parallelism))
+    (core module $program
+      (type $start (shared (func (param i32))))
+      (import "libc" "memory" (memory 1 1 shared))
+      (import "" "spawn" (func $spawn (type $spawn)))
+      (type $spawn (shared (func (param (ref null $start) i32) (result i32))))
+      (import "" "parallelism" (func $parallelism (result i32)))
+      (elem declare (ref null (shared func)) (ref.func $answer))
+      (func $answer (type $start)
+        (i32.atomic.store (i32.const 0) (local.get 0))
+        (drop (memory.atomic.notify (i32.const 0) (i32.const -1))))
+      (func (export "run") (result i32)
+        (drop (call $spawn (ref.func $answer) (i32.const 42)))
+        (drop (memory.atomic.wait32 (i32.const 0) (i32.const 0) (i64.const -1)))
+        (i32.eqz (i32.and
+          (i32.eq (i32.atomic.load (i32.const 0)) (i32.const 42))
+          (i32.ge_s (call $parallelism) (i32.const 1))))))
+    (core instance $program (instantiate $program (with "libc" (instance $libc)) (with "" (instance
+      (export "spawn" (func $spawn)) (export "parallelism" (func $parallelism))))))
+    (func $run (result (result)) (canon lift (core func $program "run")))
+    (instance $command (export "run" (func $run)))
+    (export "wasi:cli/run@0.3.0" (instance $command)))
+  WAT
+
 describe Awsm::Engine do
+  it "runs components with threads if the proposal is allowed" do
+    bytes = assemble(THREADS)
+    expect_raises(Awsm::Error::ValidationError, "require the shared-everything-threads proposal") { Awsm::Engine.new.load_component(bytes) }
+    engine = Awsm::Engine.new(shared_everything: true)
+    component = engine.load_component(bytes)
+    [nil, Fiber::ExecutionContext::Parallel.new("guest", 2)].each do |context|
+      engine.run_component(component, &.thread_context=(context)).should eq 0
+    end
+  end
+
   it "comes with binaries of the current text for its component examples" do
     {"hello", "greeter"}.each do |name|
       (example(name) == assemble(File.read(File.join(EXAMPLES, "#{name}.wat")))).should be_true

@@ -125,6 +125,13 @@ Guests can only start threads if you set `WASI::Config#max_threads`, or pass `--
 - Host functions that you define are called from several threads at once if you set `Config#thread_context`.
 - Threads that share memory can build a precise clock, whatever clocks you give the guest, which helps attacks on side channels.
 
+The unfinished proposal shared-everything-threads is off unless you pass `shared_everything: true` or `--shared-everything`. **It is newer and less tested than the rest: there is no other engine to compare it with, so do not allow it for guests that you do not trust.** With it, several threads run in one store:
+
+- `max_instructions`, `max_object_memory`, `max_total_memory` and `Component::Store#max_threads` are for all of them together. `max_stack_size` is for each.
+- Shared functions of the host are called from several threads at once.
+- A guest whose threads race for the same object, table or global gets a value that one of them wrote, never a mixture or an address that is none. What it makes of that is its own affair.
+- Threads of components run on after the call that started them, until `Component::Store#close`.
+
 ### Side channels
 
 Processors guess how branches go and run ahead. A guest can use that to read what it has no right to, and learn it from how long later accesses take. **Nothing here is complete protection. If other data in the process matters, run hostile guests in a process of their own**, best with one guest, or guests of one owner, in each.

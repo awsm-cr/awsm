@@ -18,7 +18,7 @@ module Awsm
     # Decodes and validates a component. It can be run any number of times.
     # Raises `Error::ParseError` or `Error::ValidationError`.
     def load_component(bytes : Bytes) : Component::CompiledComponent
-      limited { Component.load(bytes) }
+      limited { Component.load(bytes, shared_everything: shared_everything?) }
     end
 
     # Yields a WASI configuration that grants nothing, then runs *component*.
@@ -40,7 +40,7 @@ module Awsm
     # *http* sends its HTTP requests, which are denied without one.
     # Raises `Component::LinkError` if an import is missing or it has no `run` function.
     def run_component(component : Component::CompiledComponent, config : WASI::Config, http : WASI::HTTP::Client? = nil) : Int32
-      store = Component::Store.new(@limits)
+      store = Component::Store.new(@limits, thread_context: config.thread_context)
       host = store.attach(WASI::Host.new(config))
       store.attach(WASI::HTTP::Access.new(http))
       begin

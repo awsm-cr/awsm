@@ -3,7 +3,9 @@
 
 `--suite core` is the one of the specification. `--suite threads` is that of the
 threads proposal, which includes the core testsuite as it was some years ago. What
-3.0 has changed since is in SUPERSEDED.
+3.0 has changed since is in SUPERSEDED. `--suite shared-everything` has the tests of
+the shared-everything-threads proposal and those that wasm-tools has for it, except
+for scripts of components, which conformance/component of awsm-component-runtime runs.
 
 Every command in every .wast file is accounted for. Each file runs in its own
 process, so a crash or hang fails that file's remaining commands instead of
@@ -14,10 +16,35 @@ Needs `wasm-tools` on PATH (or WASM_TOOLS). The suites are pinned in SUITES.
 """
 import argparse, collections, concurrent.futures as cf, contextlib, fcntl, json, os, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
-SUITES = {"core": ("spec", "7296ef2a49f97948933a429d754ef3beb4a132ac"), "threads": ("threads", "cc535ada1aa21cfaa3cabf3ac73b89acef78a0a0")}
+# Repository, commit, and what to run of it: a prefix of the names of scripts, and
+# their directory or a single one.
+SUITES = {
+    "core": [("WebAssembly/spec", "7296ef2a49f97948933a429d754ef3beb4a132ac", {"": "test/core"})],
+    "threads": [("WebAssembly/threads", "cc535ada1aa21cfaa3cabf3ac73b89acef78a0a0", {"": "test/core"})],
+    "shared-everything": [
+        ("WebAssembly/shared-everything-threads", "de560922268ca89fd3303776c5c1b8f123da2aec",
+         {"proposal/": "test/core/shared-everything-threads/shared-everything-threads"}),
+        ("bytecodealliance/wasm-tools", "c42b6f1e79b4aa64cc5fa570d4bcaba3139a5f2c",
+         {"tools/": "tests/cli/shared-everything-threads",
+          # These run without the proposal, and are to be rejected.
+          **{f"off/{n}": f"tests/cli/missing-features/shared-everything-threads-{n}.wast" for n in ["arrays", "globals", "structs", "tables", "types"]}}),
+    ],
+}
+# Scripts that are left out, and why.
+LEFT_OUT = {
+    "proposal/shared-builtins": "uses `thread.spawn`, which the proposal no longer has",
+    "tools/builtins": "consists of components",
+    "tools/descriptors": "needs the custom-descriptors proposal as well",
+}
+# Older spellings of the proposal that wasm-tools does not read.
+SPELLINGS = {"shared-everything": [("acq_rel", "acqrel")]}
 # Assertions of the threads suite that modules are rejected which WebAssembly 3.0
 # allows, or rejects later. The rest of each file runs. Fails if one passes.
-SUPERSEDED = {"core": {}, "threads": {
+SUPERSEDED = {"core": {}, "shared-everything": {
+    # The overview lets segments say themselves that they are shared. This test is
+    # older, and takes that from the type of the elements. wasm-tools removed it.
+    "only a segment declared as shared has to be initialized from shared globals": "proposal/shared-tables:50",
+}, "threads": {
     "a module can have several memories, and instructions name one where a zero byte was":
         "binary:146 binary:166 binary:185 binary:204 binary:243 binary:262 binary:280 binary:298 "
         "imports:483 imports:487 imports:491 memory:14 memory:15",
@@ -36,29 +63,61 @@ def locked(work):
         fcntl.flock(f, fcntl.LOCK_EX); yield
 
 def fetch(work, repository, ref):
-    d = os.path.join(work, repository)
+    d = os.path.join(work, repository.split("/")[1])
     if not os.path.isdir(os.path.join(d, ".git")):
         os.makedirs(d, exist_ok=True); sh("git", "init", "-q", d)
-        sh("git", "-C", d, "remote", "add", "origin", f"https://github.com/WebAssembly/{repository}.git")
+        sh("git", "-C", d, "remote", "add", "origin", f"https://github.com/{repository}.git")
     if subprocess.run(["git", "-C", d, "cat-file", "-e", ref], stderr=subprocess.DEVNULL).returncode:
         sh("git", "-C", d, "fetch", "-q", "--depth", "1", "origin", ref)
     head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode().strip()
-    if head != ref or not os.path.isdir(os.path.join(d, "test", "core")):
+    if head != ref or len(os.listdir(d)) < 2:
         sh("git", "-C", d, "checkout", "-q", "--force", ref)
-    return os.path.join(d, "test", "core")
+    return d
 
-def convert(core, out, tools):
+def scripts(work, suite):
+    """All scripts of a suite, by name."""
     files = {}
-    for root, _, names in os.walk(core):
-        for n in sorted(names):
-            if n.endswith(".wast"):
-                p = os.path.join(root, n); key = os.path.relpath(p, core)[:-5].replace(os.sep, "/")
-                files[key] = p
+    for repository, ref, places in SUITES[suite]:
+        d = fetch(work, repository, ref)
+        for prefix, place in places.items():
+            base = os.path.join(d, place)
+            if os.path.isfile(base): files[prefix] = base
+            for root, _, names in os.walk(base):
+                for n in sorted(names):
+                    if n.endswith(".wast"):
+                        p = os.path.join(root, n); files[prefix + os.path.relpath(p, base)[:-5].replace(os.sep, "/")] = p
+    if suite == "shared-everything":
+        for n in LEFT_OUT: del files[n]
+    return files
+
+def update_encoding(d):
+    """wasm-tools 1.264 writes the ordering of a read-modify-write instruction on
+    objects once, while the proposal, and newer versions, have it twice. It also has
+    an older number for `ref.i31_shared`."""
+    rmw = [*range(0x51, 0x58), 0x5A, 0x5B, *range(0x60, 0x67), *range(0x6B, 0x72)]
+    for n in os.listdir(d):
+        if not n.endswith(".wasm"): continue
+        old = open(os.path.join(d, n), "rb").read(); new = old
+        new = new.replace(b"\xFE\x72", b"\xFB\x1F")
+        for op in rmw: new = new.replace(bytes([0xFE, op, 0x01]), bytes([0xFE, op, 0x11]))
+        if new != old:
+            with open(os.path.join(d, n), "wb") as f: f.write(new)
+
+def convert(files, out, tools, spellings):
     def one(kv):
         key, p = kv; d = os.path.join(out, key.replace("/", "_")); j = os.path.join(d, "t.json")
         if not os.path.exists(j):
             os.makedirs(d, exist_ok=True)
-            sh(tools, "json-from-wast", p, "-o", j + ".tmp", "--wasm-dir", d); os.rename(j + ".tmp", j)
+            if spellings:
+                text = open(p).read(); p = os.path.join(d, os.path.basename(p))
+                for old, new in spellings: text = text.replace(old, new)
+                with open(p, "w") as f: f.write(text)
+            sh(tools, "json-from-wast", p, "-o", j + ".tmp", "--wasm-dir", d)
+            if spellings:
+                # Before it cannot read them any more.
+                print_wat({key: j + ".tmp"}, tools)
+                update_encoding(d)
+            os.rename(j + ".tmp", j)
         return key, j
     with cf.ThreadPoolExecutor() as ex: return dict(ex.map(one, files.items()))
 
@@ -81,11 +140,11 @@ def print_wat(files, tools):
     def one(x): sh(tools, "print", x[0], "-o", x[1])
     with cf.ThreadPoolExecutor() as ex: list(ex.map(one, todo))
 
-def run_one(runner, key, path, mode, timeout):
+def run_one(runner, key, path, mode, timeout, proposals=()):
     cmds = [(c["type"], c["line"]) for c in commands(path)]
     want = collections.Counter(cmds); fails = []; note = ""
     try:
-        r = subprocess.run([runner, path, mode], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+        r = subprocess.run([runner, path, mode, *proposals], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
         out, code = r.stdout.decode("utf8", "replace"), r.returncode
     except subprocess.TimeoutExpired as e:
         out, code = (e.stdout or b"").decode("utf8", "replace"), "timeout"
@@ -114,14 +173,15 @@ def main():
     tools = os.environ.get("WASM_TOOLS") or shutil.which("wasm-tools") or sys.exit("wasm-tools not found")
     os.makedirs(o.work, exist_ok=True); 
     with locked(o.work):
-        files = convert(fetch(o.work, *SUITES[o.suite]), os.path.join(o.work, "json" if o.suite == "core" else o.suite + "-json"), tools)
+        files = convert(scripts(o.work, o.suite), os.path.join(o.work, "json" if o.suite == "core" else o.suite + "-json"), tools, SPELLINGS.get(o.suite))
         if o.mode == "text": print_wat(files, tools)
     if o.filter: files = {k: v for k, v in files.items() if o.filter in k}
     only = set(filter(None, o.only.split(",")))
     superseded = {x for places in SUPERSEDED[o.suite].values() for x in places.split() if x.rsplit(":", 1)[0] in files}
+    proposals = lambda key: ["shared-everything"] if o.suite == "shared-everything" and not key.startswith("off/") else []
     left_out = 0; tot = collections.Counter(); bad = collections.Counter(); got = set(); clean = 0; n = 0; reasons = collections.Counter()
     with cf.ThreadPoolExecutor(o.j) as ex:
-        for key, cnt, fails in ex.map(lambda kv: run_one(os.path.abspath(o.runner), *kv, o.mode, o.timeout), sorted(files.items())):
+        for key, cnt, fails in ex.map(lambda kv: run_one(os.path.abspath(o.runner), *kv, o.mode, o.timeout, proposals(kv[0])), sorted(files.items())):
             old = [f for f in fails if f[1] == "ACCEPTED" and f"{key}:{f[0][1]}" in superseded]
             fails = [f for f in fails if f not in old]; superseded -= {f"{key}:{f[0][1]}" for f in old}
             left_out += len(old); n += cnt - len(old); clean += not fails
@@ -134,7 +194,9 @@ def main():
     for t in sorted(tot): print(f"{t:22}{tot[t]-bad[t]:7}/{tot[t]:<7}{100*(tot[t]-bad[t])/tot[t]:6.1f}%")
     b = sum(bad.values()); print(f"{'TOTAL':22}{n-b:7}/{n:<7}{100*(n-b)/max(n,1):6.1f}%   files clean {clean}/{len(files)}  {dict(reasons)}")
     if n == 0: sys.exit("no commands were run")
-    if o.suite == "threads": print(f"{left_out} superseded assertions left out")
+    if o.suite == "shared-everything":
+        for name, reason in LEFT_OUT.items(): print(f"left out: {name}, which {reason}")
+    if SUPERSEDED[o.suite]: print(f"{left_out} superseded assertions left out")
     for x in superseded: got.add(f"{x} is listed in SUPERSEDED but passes")
     if not o.v:
         for x in sorted(got)[:40]: print("FAILED", x)

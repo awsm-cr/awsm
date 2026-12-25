@@ -80,7 +80,7 @@ jobs:
         working-directory: awsm
         run: |
           status=0
-          for suite in core threads; do
+          for suite in core threads shared-everything; do
             for mode in default metered baseline optimized encode text; do
               echo "::group::$suite $mode"
               python3 conformance/run.py ./wast_runner --suite $suite --mode $mode || status=1

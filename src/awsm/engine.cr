@@ -31,8 +31,17 @@ module Awsm
     # Resource limits applied to every instance this engine creates.
     getter limits : Runtime::ExecutionLimits
 
+    # Whether modules and components may use the proposal
+    # [shared-everything-threads](https://github.com/WebAssembly/shared-everything-threads).
+    getter? shared_everything : Bool
+
     # *cache_size* is how many loaded modules to keep; 0 disables the cache.
-    def initialize(@limits : Runtime::ExecutionLimits = Runtime::ExecutionLimits.default, cache_size : Int32 = 64)
+    #
+    # *shared_everything* allows a proposal that is not finished. What uses it may
+    # stop working with any new version. Threads that components start with it run
+    # in `WASI::Config#thread_context`.
+    def initialize(@limits : Runtime::ExecutionLimits = Runtime::ExecutionLimits.default, cache_size : Int32 = 64, *,
+                   @shared_everything : Bool = false)
       @cache = ModuleCache.new(cache_size)
     end
 
@@ -45,13 +54,13 @@ module Awsm
     # Parses and validates a binary module.
     # Raises `Error::ParseError` or `Error::ValidationError`.
     def load_bytes(bytes : Bytes) : Runtime::CompiledModule
-      @cache.fetch(:binary, bytes) { limited { Runtime::CompiledModule.new(Binary::Parser.parse(bytes)) } }
+      @cache.fetch(:binary, bytes) { limited { compile(Binary::Parser.parse(bytes)) } }
     end
 
     # Parses and validates a module in the text format.
     # Raises `Error::ParseError` or `Error::ValidationError`.
     def load_wat(text : String) : Runtime::CompiledModule
-      @cache.fetch(:text, text.to_slice) { limited { Runtime::CompiledModule.new(Text::Parser.parse(text)) } }
+      @cache.fetch(:text, text.to_slice) { limited { compile(Text::Parser.parse(text)) } }
     end
 
     # Instantiates a module that imports nothing.
@@ -116,6 +125,10 @@ module Awsm
         threads.close
         raise ex
       end
+    end
+
+    private def compile(mod : AST::Module) : Runtime::CompiledModule
+      Runtime::CompiledModule.new(mod, shared_everything: shared_everything?)
     end
 
     # Runs a block that loads something. Other fibers may run meanwhile, even

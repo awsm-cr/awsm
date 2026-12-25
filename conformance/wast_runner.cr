@@ -10,6 +10,8 @@ DIR    = File.dirname(PATH)
 MODE   = ARGV[1]? || "default"
 LIMITS = Runtime::ExecutionLimits.new(max_instructions: MODE == "metered" ? 1_u64 << 40 : nil)
 TIER   = {"baseline" => JIT::Tier::Baseline, "optimized" => JIT::Tier::Optimized}[MODE]? || JIT::Tier::Automatic
+# Proposals that are off by default.
+SHARED_EVERYTHING = ARGV[2]? == "shared-everything"
 
 OUTPUT = Sync::RWLock.new
 
@@ -100,15 +102,15 @@ def match(j, a : V) : Bool
   when "nullexnref"    then a.kind.exn_ref? && a.null?
   else
     kinds = case t
-            when "funcref"   then {V::Kind::FuncRef}
-            when "externref" then {V::Kind::ExternRef}
-            when "exnref"    then {V::Kind::ExnRef}
-            when "i31ref"    then {V::Kind::I31Ref}
-            when "structref" then {V::Kind::StructRef}
-            when "arrayref"  then {V::Kind::ArrayRef}
-            when "eqref"     then {V::Kind::I31Ref, V::Kind::StructRef, V::Kind::ArrayRef}
-            when "anyref"    then {V::Kind::AnyRef, V::Kind::I31Ref, V::Kind::StructRef, V::Kind::ArrayRef}
-            else                  raise "Unknown result type #{t}"
+            when "funcref"                then {V::Kind::FuncRef}
+            when "externref"              then {V::Kind::ExternRef}
+            when "exnref"                 then {V::Kind::ExnRef}
+            when "i31ref", "i31refshared" then {V::Kind::I31Ref}
+            when "structref"              then {V::Kind::StructRef}
+            when "arrayref"               then {V::Kind::ArrayRef}
+            when "eqref"                  then {V::Kind::I31Ref, V::Kind::StructRef, V::Kind::ArrayRef}
+            when "anyref"                 then {V::Kind::AnyRef, V::Kind::I31Ref, V::Kind::StructRef, V::Kind::ArrayRef}
+            else                               raise "Unknown result type #{t}"
             end
     return false unless kinds.includes?(a.kind)
     return !a.null? unless v
@@ -124,6 +126,11 @@ def spectest(linker) : Nil
   end
   { {"global_i32", T::I32, V.i32(666)}, {"global_i64", T::I64, V.i64(666)}, {"global_f32", T::F32, V.f32(666.6_f32)}, {"global_f64", T::F64, V.f64(666.6)} }.each do |n, t, v|
     linker.define("spectest", n, Runtime::Global.new(Types::GlobalType.new(t, false), v))
+  end
+  if SHARED_EVERYTHING
+    {T::I32 => V.i32(666), T::I64 => V.i64(666), T::F32 => V.f32(666.6_f32), T::F64 => V.f64(666.6)}.each do |t, v|
+      linker.define("spectest", "shared_#{t}", Runtime::Global.new(Types::GlobalType.new(t, false, shared: true), v))
+    end
   end
   linker.define("spectest", "memory", Runtime::Memory.new(Types::Limits.new(1_u32, 2_u32)))
   {"table" => false, "table64" => true}.each do |name, wide|
@@ -143,6 +150,10 @@ def load(dir, c)
   # Prove the encoder is lossless by executing its output instead of the original.
   mod = Binary::Parser.parse(Binary::Encoder.encode(mod)) if MODE == "encode" && c["type"].as_s.starts_with?("module")
   mod
+end
+
+def compile(mod) : Runtime::CompiledModule
+  Runtime::CompiledModule.new(mod, TIER, shared_everything: SHARED_EVERYTHING)
 end
 
 # System threads for the `thread` command, which has to be able to run at the
@@ -173,6 +184,20 @@ class Session
     end
   end
 
+  # The scripts of wasm-tools are for validation, and import what `spectest` never
+  # had. Commands that need such an instance fail.
+  private def instantiate(m) : Runtime::ModuleInstance?
+    Runtime::ModuleInstance.new(@store, m, @linker, LIMITS)
+  rescue e : Error::ImportError
+    raise e unless SHARED_EVERYTHING && e.message.to_s.includes?("import spectest.")
+  end
+
+  # Few of the scripts call anything.
+  private def compile_all(m) : Nil
+    code = m.code(metered: MODE == "metered")
+    m.module.functions.size.times { |i| code.compile(i + m.info.import_count) }
+  end
+
   def act(c : JSON::Any)
     a = c["action"]
     inst = (m = a["module"]?) ? @named[m.as_s]? : @cur
@@ -193,12 +218,13 @@ class Session
           begin
             @cur = nil if t == "module"
             m = load(DIR, c)
-            m = Runtime::CompiledModule.new(m, TIER)
+            m = compile(m)
             if t == "module_definition"
               @defs[c["name"]?.try(&.as_s) || ""] = m
             else
-              @cur = Runtime::ModuleInstance.new(@store, m, @linker, LIMITS)
-              c["name"]?.try { |n| @named[n.as_s] = @cur.not_nil! }
+              compile_all(m) if SHARED_EVERYTHING
+              @cur = instantiate(m)
+              c["name"]?.try { |n| @named[n.as_s] = @cur.not_nil! } if @cur
             end
             rec t, "ok", line
           rescue e
@@ -237,14 +263,14 @@ class Session
         when "assert_invalid", "assert_malformed"
           begin
             m = load(DIR, c)
-            Validation::Validator.validate(m) unless c["module_type"].as_s == "text" && t == "assert_malformed"
+            Validation::Validator.validate(m, shared_everything: SHARED_EVERYTHING) unless c["module_type"].as_s == "text" && t == "assert_malformed"
             rec t, "ACCEPTED", line, "#{c["module_type"]} #{c["text"]}"
           rescue e
             e.is_a?(Awsm::Error::Base) ? rec(t, "ok", line) : rec(t, "CRASHREJ", line, "#{e.class}: #{e.message}")
           end
         when "assert_unlinkable", "assert_uninstantiable"
           begin
-            m = Runtime::CompiledModule.new(load(DIR, c), TIER)
+            m = compile(load(DIR, c))
             Runtime::ModuleInstance.new(@store, m, @linker, LIMITS)
             rec t, "ACCEPTED", line, c["text"].to_s
           rescue e

@@ -9,6 +9,8 @@ python3 conformance/run.py ./wast_runner
 
 `--suite threads` runs the testsuite of the [threads proposal](https://github.com/WebAssembly/threads), which is not part of WebAssembly 3.0. It includes the core testsuite as it was some years ago. 30 of its assertions expect modules to be rejected that WebAssembly 3.0 accepts or rejects for another reason; `run.py` lists each with the reason, and fails if one of them passes.
 
+`--suite shared-everything` runs the tests of the unfinished [shared-everything-threads proposal](https://github.com/WebAssembly/shared-everything-threads) and those that `wasm-tools` has for it, also with the proposal turned off. Few of them run anything. `run.py` lists the scripts it leaves out, with the reasons, and one assertion that the proposal has overtaken. The last release of `wasm-tools` encodes two kinds of instructions like an older version of the proposal, which `run.py` corrects.
+
 It needs [`wasm-tools`](https://github.com/bytecodealliance/wasm-tools) 1.264.0. `--mode` selects what is tested:
 
 | Mode | |
@@ -47,4 +49,4 @@ Some of the modules it starts from are written for this. Those of `unwinding.py`
 
 ## CI
 
-CI runs both suites in all modes, new random modules and new broken files on `aarch64` and `x86_64`, for this shard and for those it consists of. They use the reusable workflow [`conformance.yml`](../.github/workflows/conformance.yml), which tests a change to one shard together with the current state of the others.
+CI runs all suites in all modes, new random modules and new broken files on `aarch64` and `x86_64`, for this shard and for those it consists of. They use the reusable workflow [`conformance.yml`](../.github/workflows/conformance.yml), which tests a change to one shard together with the current state of the others.

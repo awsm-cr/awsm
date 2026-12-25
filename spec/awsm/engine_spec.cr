@@ -172,6 +172,18 @@ describe Awsm::Engine do
     expect_raises(Awsm::Error::WorkLimitExceeded) { instance.call("f") }
   end
 
+  it "only allows the shared-everything-threads proposal if told to" do
+    text = %[(module (global (export "g") (shared mut i32) (i32.const 1)))]
+    bytes = Awsm::Binary::Encoder.encode(Awsm::Text::Parser.parse(text))
+    engine = Awsm::Engine.new
+    engine.shared_everything?.should be_false
+    expect_raises(Awsm::Error::ValidationError, "require the shared-everything-threads proposal") { engine.load_wat(text) }
+    expect_raises(Awsm::Error::ValidationError, "require the shared-everything-threads proposal") { engine.load_bytes(bytes) }
+    engine = Awsm::Engine.new(shared_everything: true)
+    engine.shared_everything?.should be_true
+    {engine.load_wat(text), engine.load_bytes(bytes)}.each { |mod| engine.instantiate(mod).runtime.export?("g").should be_a(Awsm::Runtime::Global) }
+  end
+
   it "lets other fibers stop loading" do
     result = Channel(Exception?).new(1)
     Fiber::ExecutionContext::Concurrent.new("load").spawn do
