@@ -4,6 +4,9 @@
 # Prints one line per call, with tabs between file, function, arguments and
 # result, and one that starts with DIFF if configurations disagree. Each call gets a
 # new instance. Numbers are printed as `type:bits`.
+#
+# Some modules are then compiled once more and shared by several threads, which
+# repeat all calls until the functions were replaced by optimized ones.
 require "../src/awsm"
 include Awsm
 
@@ -77,10 +80,47 @@ def overwrite_garbage : Nil
   end
 end
 
+record Repeat, name : String, arguments : Array(Awsm::Value), outcome : {String, String}
+
+def outcome(instance : Runtime::ModuleInstance, name : String, arguments : Array(Awsm::Value)) : {String, String}
+  result = attempt { instance.call(name, arguments).map { |value| show(value) }.join(' ') }
+  # How much fits on the stack depends on the tier.
+  {result, result.ends_with?("exhausted") ? "" : state(instance)}
+end
+
+THREADS = 4
+CONTEXT = Fiber::ExecutionContext::Parallel.new("differential", THREADS)
+# A function is optimized after 1000 calls, two of which are in each round.
+ROUNDS = 130
+
+# Yields what went wrong on each thread.
+def share(mod : AST::Module, calls : Array(Repeat), & : String ->) : Nil
+  shared = Runtime::CompiledModule.new(mod)
+  problems = Channel(String?).new
+  THREADS.times do |thread|
+    CONTEXT.spawn do
+      problem = nil
+      ROUNDS.times do |round|
+        configuration = Configuration.new(JIT::Tier::Automatic, (thread + round) % 4 == 0)
+        calls.each do |call|
+          found = outcome(instantiate(shared, configuration), call.name, call.arguments)
+          problem ||= "#{call.name}\t\tthreads\t#{found}\t#{call.outcome}" unless found == call.outcome
+        end
+      end
+      problems.send(problem)
+    rescue ex
+      problems.send("\t\tthreads\t#{ex.class}: #{ex.message}")
+    end
+  end
+  THREADS.times { problems.receive.try { |problem| yield problem } }
+end
+
 def check(file : String) : Nil
   mod = Binary::Parser.parse(File.open(file, &.getb_to_end))
   compiled = CONFIGURATIONS.map { |configuration| Runtime::CompiledModule.new(mod, configuration.tier) }
-  random = Random.new(File.basename(file, ".wasm").to_u64)
+  number = File.basename(file, ".wasm").to_u64
+  random = Random.new(number)
+  calls = [] of Repeat
   failure = attempt { instantiate(compiled[0], CONFIGURATIONS[0]); "" }
   return puts "#{file}\t\t\t#{failure}" unless failure.empty?
   mod.exports.select(&.kind.function?).each do |export|
@@ -91,17 +131,15 @@ def check(file : String) : Nil
       shown = arguments.map { |value| show(value) }.join(' ')
       instances = CONFIGURATIONS.zip(compiled).map { |configuration, code| instantiate(code, configuration) }
       overwrite_garbage
-      outcomes = instances.map do |instance|
-        result = attempt { instance.call(export.name, arguments).map { |value| show(value) }.join(' ') }
-        # How much fits on the stack depends on the tier.
-        {result, result.ends_with?("exhausted") ? "" : state(instance)}
-      end
+      outcomes = instances.map { |instance| outcome(instance, export.name, arguments) }
+      calls << Repeat.new(export.name, arguments, outcomes[0])
       puts "#{file}\t#{export.name}\t#{shown}\t#{outcomes[0][0]}"
       outcomes.zip(CONFIGURATIONS) do |outcome, configuration|
         puts "DIFF\t#{file}\t#{export.name}\t#{shown}\t#{configuration}\t#{outcome}\t#{outcomes[0]}" unless outcome == outcomes[0]
       end
     end
   end
+  share(mod, calls) { |problem| puts "DIFF\t#{file}\t#{problem}" } if number % 16 < 2
 end
 
 ARGV.each do |file|

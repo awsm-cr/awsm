@@ -23,7 +23,7 @@ Every command of every script must pass, including the text of trap messages. Th
 
 ## Random modules
 
-`differential.py` finds what the testsuite does not cover. It generates modules, half of them with `wasm-tools smith` and half with `dense.py`, whose functions compute with few locals like compiled programs do, and calls every function they export with random arguments. Both tiers, with and without metering, must return the same and leave the same state behind. Half of the modules of `dense.py` use atomic instructions, and some of `wasm-tools smith` do. A sample of the calls is repeated in [`wasmtime`](https://github.com/bytecodealliance/wasmtime) 52.0.1, which must agree on results and trap reasons.
+`differential.py` finds what the testsuite does not cover. It generates modules, half of them with `wasm-tools smith` and half with `dense.py`, whose functions compute with few locals like compiled programs do, and calls every function they export with random arguments. Both tiers, with and without metering, must return the same and leave the same state behind. So must four threads that share a module while it is compiled and optimized, for one module in eight. Half of the modules of `dense.py` use atomic instructions, and some of `wasm-tools smith` do. A sample of the calls is repeated in [`wasmtime`](https://github.com/bytecodealliance/wasmtime) 52.0.1, which must agree on results and trap reasons.
 
 ```sh
 crystal build --release conformance/differential.cr -o differential
