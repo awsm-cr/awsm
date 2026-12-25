@@ -36,11 +36,12 @@ python3 conformance/differential.py ./differential --seed 1
 
 ## Shared-everything threads in other engines
 
-`engines/run.py` generates modules that use shared objects, atomic instructions and wait queues, and compares the results, including traps, with those of V8 and Binaryen, which read what awsm encoded. In V8, several threads also have to wake each other up. It lists what neither of them knows, and fails once one of them learns it.
+`engines/compare.cr` generates modules that use shared objects, atomic instructions and wait queues, and compares the results, including traps, with those of V8 and Binaryen, which read what awsm encoded. In V8, several threads also have to wake each other up. It lists what neither of them knows, and fails once one of them learns it.
 
 ```sh
 crystal build conformance/engines/run.cr -o engines
-python3 conformance/engines/run.py ./engines --d8 v8/d8 --binaryen binaryen-version_134.a/bin
+crystal build conformance/engines/compare.cr -o compare_engines
+./compare_engines ./engines --d8 v8/d8 --binaryen binaryen-version_134.a/bin
 ```
 
 It was tested with [d8 16.2.85](https://storage.googleapis.com/chromium-v8/official/canary/v8-linux64-rel-16.2.85.zip) and [Binaryen 134.a](https://github.com/WebAssembly/binaryen/releases/tag/version_134.a).

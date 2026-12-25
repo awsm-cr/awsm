@@ -1,6 +1,6 @@
 """Generates modules for what a store can share with the shared-everything-threads proposal:
 atomic instructions on objects and memories, wait queues, and thread-local globals.
-engines/run.py and fuzz.py use them."""
+Only fuzz.py uses it. generators/sharing.cr is the same in Crystal."""
 
 TYPES = """
   (type $s (shared (struct (field $i (mut i32)) (field $l (mut i64)) (field $r (mut (ref null (shared eq)))) (field $b (mut i8)) (field $h (mut i16)) (field $c i32))))

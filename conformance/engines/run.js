@@ -1,4 +1,4 @@
-// The part of run.py that runs V8, for d8. See run.cr. Arguments: the directory and the
+// The part of compare.cr that runs V8, for d8. See run.cr. Arguments: the directory and the
 // names of the modules in it.
 const THREADS = 4;
 

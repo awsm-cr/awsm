@@ -96,6 +96,7 @@ jobs:
           crystal build --release conformance/differential.cr -o differential
           crystal build conformance/fuzz.cr -o fuzz
           crystal build conformance/engines/run.cr -o engines
+          crystal build conformance/engines/compare.cr -o compare_engines
       - uses: actions/cache@v4
         with:
           path: awsm/conformance/.work
@@ -120,7 +121,7 @@ jobs:
       - name: Compare shared-everything threads with V8 and Binaryen
         if: success() || failure()
         working-directory: awsm
-        run: python3 conformance/engines/run.py ./engines --d8 ../engines/v8/d8 --binaryen ../engines/binaryen/bin --seed ${{ github.run_number }}
+        run: ./compare_engines ./engines --d8 ../engines/v8/d8 --binaryen ../engines/binaryen/bin --seed ${{ github.run_number }}
       - name: Try broken modules, components and WIT
         if: success() || failure()
         working-directory: awsm

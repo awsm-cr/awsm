@@ -4,7 +4,7 @@
 #     wast_runner convert SCRIPT DIRECTORY
 #
 # writes DIRECTORY/t.json and the modules, each also as awsm prints it. So awsm's own
-# parser and encoder decide what runs. Other engines read the result in engines.py.
+# parser and encoder decide what runs. Other engines read the result in engines/compare.cr.
 require "json"
 
 class Conversion

@@ -1,11 +1,11 @@
-# The part of run.py that runs awsm. Usage:
+# The part of compare.cr that runs awsm. Usage:
 #
-#     run DIRECTORY
+#     run DIRECTORY NAME...
 #
-# Writes every module X.wat in DIRECTORY as X.wasm for the other engines, calls its
+# Writes every module NAME.wat in DIRECTORY as NAME.wasm for the other engines, calls its
 # exports with both tiers, and prints a line for each with the same columns as run.js:
-# module, tier, export and result. A module X.threads.wat is used by several threads
-# at once instead. With ENCODE_ONLY in the environment, nothing runs.
+# module, tier, export and result. A module whose name ends with `.threads` is used by
+# several threads at once instead. With ENCODE_ONLY in the environment, nothing runs.
 require "../../src/awsm"
 include Awsm
 
@@ -32,12 +32,12 @@ def on_threads(instance : Runtime::ModuleInstance, name : String, object : Awsm:
 end
 
 directory = ARGV[0]
-Dir.glob(File.join(directory, "*.wat")).sort!.each do |path|
-  mod = Text::Parser.parse(File.read(path))
+ARGV[1..].each do |name|
+  path = File.join(directory, name)
+  mod = Text::Parser.parse(File.read("#{path}.wat"))
   bytes = Binary::Encoder.encode(mod)
-  File.write(path.rchop(".wat") + ".wasm", bytes)
+  File.write("#{path}.wasm", bytes)
   next if ENV["ENCODE_ONLY"]?
-  name = File.basename(path, ".wat")
   TIERS.each do |tier_name, tier|
     code = Runtime::CompiledModule.new(Binary::Parser.parse(bytes), tier, shared_everything: true)
     instance = Runtime::ModuleInstance.new(Runtime::Store.new, code)
