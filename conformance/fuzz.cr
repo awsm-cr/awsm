@@ -6,6 +6,8 @@
 # the process had until then, in KiB. If the first argument is `--shared-everything`,
 # modules may use the shared-everything-threads proposal. Verdicts are `accepted`,
 # `rejected` and `BUG`, which is for anything that must never happen.
+#
+# `fuzz --encode MODULE.wat` writes the module in the binary format to standard output.
 require "../src/awsm"
 
 module Fuzz
@@ -82,7 +84,8 @@ module Fuzz
     steps = [] of String
     instance = nil.as(Runtime::ModuleInstance?)
     step = attempt do
-      instance = Runtime::ModuleInstance.new(Runtime::Store.new, Runtime::CompiledModule.new(mod, tier, shared_everything: SHARED_EVERYTHING), imports(mod), LIMITS)
+      store = Runtime::Store.new
+      instance = Runtime::ModuleInstance.new(store, Runtime::CompiledModule.new(mod, tier, shared_everything: SHARED_EVERYTHING), imports(mod, store), LIMITS)
       "instantiated"
     end
     return steps unless step
@@ -129,11 +132,12 @@ module Fuzz
 
   private def null(mod : AST::Module, type : Types::RefType) : Value
     case type.heap_type.abstract_type
-    when Nil                   then Value.null(concrete_function?(mod, type) ? Value::Kind::FuncRef : Value::Kind::AnyRef)
-    when .func?, .no_func?     then Value.null(:func_ref)
-    when .extern?, .no_extern? then Value.null(:extern_ref)
-    when .exn?, .no_exn?       then Value.null(:exn_ref)
-    else                            Value.null(:any_ref)
+    when Nil                           then Value.null(concrete_function?(mod, type) ? Value::Kind::FuncRef : Value::Kind::AnyRef)
+    when .func?, .no_func?             then Value.null(:func_ref)
+    when .extern?, .no_extern?         then Value.null(:extern_ref)
+    when .exn?, .no_exn?               then Value.null(:exn_ref)
+    when .wait_queue?, .no_wait_queue? then Value.null(:wait_queue_ref)
+    else                                    Value.null(:any_ref)
     end
   end
 
@@ -166,7 +170,7 @@ module Fuzz
   end
 
   # Something of the right type for every import.
-  private def imports(mod : AST::Module) : Runtime::Linker
+  private def imports(mod : AST::Module, store : Runtime::Store) : Runtime::Linker
     linker = Runtime::Linker.new
     mod.imports.each do |import|
       case descriptor = import.descriptor
@@ -181,8 +185,15 @@ module Fuzz
       in AST::Import::MemoryImport
         linker.define(import.module_name, import.name, Runtime::Memory.new(descriptor.mem_type.limits, LIMITS.max_memory_pages, shared: descriptor.mem_type.shared?))
       in AST::Import::GlobalImport
-        value = default(mod, descriptor.global_type.value_type)
-        linker.define(import.module_name, import.name, Runtime::Global.new(descriptor.global_type, value)) if value
+        global = descriptor.global_type
+        if global.thread_local?
+          # Others cannot be made by the host.
+          next if global.value_type.ref_type.try(&.heap_type.concrete?)
+          linker.define(import.module_name, import.name, Runtime::Global.thread_local(store, global.value_type, mutable: global.mutable))
+          next
+        end
+        value = default(mod, global.value_type)
+        linker.define(import.module_name, import.name, Runtime::Global.new(global, value)) if value
       in AST::Import::TagImport
       end
     end
@@ -196,6 +207,11 @@ module Fuzz
     peak = usage.ru_maxrss.to_i64
     {% if flag?(:darwin) %} peak // 1024 {% else %} peak {% end %}
   end
+end
+
+if ARGV.first? == "--encode"
+  STDOUT.write(Awsm::Binary::Encoder.encode(Awsm::Text::Parser.parse(File.read(ARGV[1]))))
+  exit
 end
 
 ARGV.each do |file|

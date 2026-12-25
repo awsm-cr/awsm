@@ -11,6 +11,8 @@ python3 conformance/run.py ./wast_runner
 
 `--suite shared-everything` runs the tests of the unfinished [shared-everything-threads proposal](https://github.com/WebAssembly/shared-everything-threads) and those that `wasm-tools` has for it, also with the proposal turned off. Few of them run anything. `run.py` lists the scripts it leaves out, with the reasons, and one assertion that the proposal has overtaken. The last release of `wasm-tools` encodes two kinds of instructions like an older version of the proposal, which `run.py` corrects.
 
+`wasm-tools` knows neither wait queues, nor thread-local globals, nor orderings of accesses to memories. For these, the suite has the tests of the proposal for [acquire-release atomics](https://github.com/WebAssembly/acquire-release-atomics), those of [Binaryen](https://github.com/WebAssembly/binaryen) for shared types and wait queues, and our own in `shared-everything`, which fill the gaps. awsm itself converts these scripts, so they check behaviour, but encodings only where a script spells out the bytes. [Other engines](#shared-everything-threads-in-other-engines) check them.
+
 It needs [`wasm-tools`](https://github.com/bytecodealliance/wasm-tools) 1.264.0. `--mode` selects what is tested:
 
 | Mode | |
@@ -21,7 +23,7 @@ It needs [`wasm-tools`](https://github.com/bytecodealliance/wasm-tools) 1.264.0.
 | `encode` | modules decoded and encoded again by awsm first |
 | `text` | modules printed as text by `wasm-tools` and parsed by awsm |
 
-Every command of every script must pass, including the text of trap messages. There is no list of known failures: a command that is not run, a crash and a timeout all count as failures. `--filter` and `-v` help to investigate.
+Every command of every script must pass, including the text of trap messages. There is no list of known failures: a command that is not run, a crash and a timeout all count as failures. So does an instruction that is in none of the functions which the scripts call; `NEVER_CALLED` lists four that the official testsuite leaves out. `--filter` and `-v` help to investigate.
 
 ## Random modules
 
@@ -31,6 +33,17 @@ Every command of every script must pass, including the text of trap messages. Th
 crystal build --release conformance/differential.cr -o differential
 python3 conformance/differential.py ./differential --seed 1
 ```
+
+## Shared-everything threads in other engines
+
+`engines/run.py` generates modules that use shared objects, atomic instructions and wait queues, and compares the results, including traps, with those of V8 and Binaryen, which read what awsm encoded. In V8, several threads also have to wake each other up. It lists what neither of them knows, and fails once one of them learns it.
+
+```sh
+crystal build conformance/engines/run.cr -o engines
+python3 conformance/engines/run.py ./engines --d8 v8/d8 --binaryen binaryen-version_134.a/bin
+```
+
+It was tested with [d8 16.2.85](https://storage.googleapis.com/chromium-v8/official/canary/v8-linux64-rel-16.2.85.zip) and [Binaryen 134.a](https://github.com/WebAssembly/binaryen/releases/tag/version_134.a).
 
 ## Broken input
 

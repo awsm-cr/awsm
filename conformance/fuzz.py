@@ -6,7 +6,7 @@ validator. awsm must accept or reject each within bounds on time and memory. Wha
 it accepts must still be valid after awsm encodes it, and modules must run the
 same with both tiers. `wasm-tools` must agree about what is valid.
 
-Starts from files that `wasm-tools smith`, dense.py, unwinding.py and bounds.py generate, and from those in
+Starts from files that `wasm-tools smith`, dense.py, unwinding.py, bounds.py and sharing.py generate, and from those in
 the directories given with --seeds. Input depends only on --seed and on them.
 With --shared-everything, all of it allows the shared-everything-threads proposal,
 which only modules and WAT are tried with.
@@ -14,7 +14,7 @@ Needs `wasm-tools` on PATH (or WASM_TOOLS).
 """
 import argparse, collections, concurrent.futures as futures, os, random, re, shutil, subprocess, sys, tempfile, time
 
-import bounds, dense, mutate, unwinding
+import bounds, dense, mutate, sharing, unwinding
 
 KINDS = ["core", "component", "wat", "component.wat", "wit"]
 # What awsm implements.
@@ -53,7 +53,17 @@ OLDER = [
 # The other way around, what awsm says about locals, which have to be shared in shared
 # functions, and about what shared globals start with. The overview does not mention
 # the latter. awsm treats it like shared segments in the tests of the proposal.
-UNCHECKED = r"^function \d+: something shared must have a shared type|^shared functions cannot use the unshared global"
+UNCHECKED = r"^function \d+: something shared or thread-local must have a shared type|^shared functions cannot use the unshared global"
+
+# What wasm-tools 1.264 does not know at all, in the text format and as bytes: wait
+# queues, `publish`, thread-local globals, and orderings of accesses to memories. The
+# bytes can also mean something else, so they count only if it has one of these problems.
+UNREADABLE = r"invalid value type|unknown 0xfe|illegal opcode|unknown opcode|heap type|leading byte|mutability|memop|memory order|unexpected"
+UNKNOWN = [
+    (".wat", rb"waitqueue|thread_local|\bpublish\b|\b(struct|array|global|table)\.wait\b|\bmemory\.wait(32|64)\b"
+             rb"|\b(i32|i64)\.atomic\.[\w.]+(\s|\(;.*?;\)|\$\S+)+(acqrel|seqcst)|\batomic\.fence(\s|\(;.*?;\))+(acqrel|seqcst)"),
+    (".wasm", rb"[\x5B\x5C]|\xFE[\x05-\x0C\x0F]|\xFE\x03\x01|\xFE[\x10-\x4E][\x10-\x1F\x50-\x5F]|[\x64-\x7F][\x04\x05]"),
+]
 
 
 def kind_of(name, data):
@@ -101,7 +111,7 @@ def smith_package(tools, pick):
         return text, tool("strip", "-", data=tool("component", "new", module))
 
 
-def gather(tools, directories, count, seed, pool):
+def gather(tools, runner, directories, count, seed, pool):
     """Files to start from, by kind."""
     seeds = collections.defaultdict(list)
     for directory in directories:
@@ -124,6 +134,13 @@ def gather(tools, directories, count, seed, pool):
         seeds["wat"].append(dense.module(seed + number).encode())
         seeds["wat"].append(bounds.module(seed + number).encode())
         seeds["wat"].append(unwinding.module(seed + number).encode())
+        if "shared-everything-threads" in FEATURES["core"]:
+            seeds["wat"].append(sharing.module(random.Random(f"{seed} sharing {number}"), "awsm").encode())
+            # wasm-tools could not encode it.
+            with tempfile.NamedTemporaryFile(suffix=".wat") as file:
+                file.write(seeds["wat"][-1])
+                file.flush()
+                seeds["core"].append(subprocess.run([runner, "--encode", file.name], check=True, stdout=subprocess.PIPE).stdout)
     text = lambda data: subprocess.run([tools, "print", "-"], input=for_tools(data), capture_output=True).stdout
     for kind, target in (("core", "wat"), ("component", "component.wat")):
         some = seeds[kind][::max(1, len(seeds[kind]) // 1000)]
@@ -218,6 +235,15 @@ def judge(tools, path):
     return None if process.returncode == 0 else re.sub(r"\s+", " ", process.stderr.decode("utf8", "replace"))[:300]
 
 
+def unknown(path, problem):
+    """Whether *problem*, which wasm-tools has with *path*, is that it does not know something."""
+    if path.endswith(".wasm") and not re.search(UNREADABLE, problem):
+        return False
+    with open(path, "rb") as file:
+        data = file.read()
+    return "shared-everything-threads" in FEATURES["core"] and any(path.endswith(extension) and re.search(pattern, data, re.S) for extension, pattern in UNKNOWN)
+
+
 def explained(path):
     """Whether a disagreement about *path* is one of DIFFERENCES."""
     with open(path, "rb") as file:
@@ -257,7 +283,7 @@ def main():
         FEATURES["core"] += ",shared-everything-threads"
         DIFFERENCES.append((".wasm", MODIFY + rb"(?!\0|\x11)", "one ordering where the proposal has two"))
     with tempfile.TemporaryDirectory() as directory, futures.ThreadPoolExecutor(options.j) as pool:
-        seeds = gather(tools, options.seeds, options.generate, options.seed, pool)
+        seeds = gather(tools, runner[0], options.seeds, options.generate, options.seed, pool)
         seeds, failures = keep_valid(runner, seeds, options.seed, directory, pool)
         kinds = (options.kinds or ("core,wat" if options.shared_everything else ",".join(KINDS))).split(",")
         missing = [kind for kind in kinds if not seeds[kind]]
@@ -276,7 +302,7 @@ def main():
                 failures.append((path, message))
             elif (verdict == "accepted") == (problem is None):
                 continue
-            elif explained(path) or (outdated(tools, path, problem) if problem else re.search(UNCHECKED, message)):
+            elif explained(path) or (outdated(tools, path, problem) or unknown(path, problem) if problem else re.search(UNCHECKED, message)):
                 counts["explained", "difference"] += 1
             elif verdict == "accepted":
                 failures.append((path, f"accepted, but wasm-tools says: {problem}"))

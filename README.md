@@ -108,7 +108,7 @@ puts "exit code: #{exit_code}"
 
 ### Unfinished proposals
 
-`Awsm::Engine.new(shared_everything: true)` allows modules and components to use [shared-everything-threads](https://github.com/WebAssembly/shared-everything-threads): functions that run on several threads in one store, objects, tables and globals that these share, and built-ins that let components start threads, which run in `WASI::Config#thread_context`. So does `awsm run --shared-everything`. The proposal may still change, and what uses it may stop working with any new version. [awsm-runtime](https://github.com/awsm-cr/awsm-runtime#shared-functions-and-objects) says what is missing.
+`Awsm::Engine.new(shared_everything: true)` allows modules and components to use [shared-everything-threads](https://github.com/WebAssembly/shared-everything-threads): functions that run on several threads in one store, objects, tables and globals that these share, queues in which they wait for each other, globals that each has its own of, and built-ins that let components start threads, which run in `WASI::Config#thread_context`. So does `awsm run --shared-everything`. The proposal may still change, and what uses it may stop working with any new version. [awsm-runtime](https://github.com/awsm-cr/awsm-runtime#shared-functions-and-objects) says what is provisional.
 
 ### Calling functions and defining imports
 

@@ -143,10 +143,12 @@ Guests can only start threads if you set `WASI::Config#max_threads`, or pass `--
 - Host functions that you define are called from several threads at once if you set `Config#thread_context`.
 - Threads that share memory can build a precise clock, whatever clocks you give the guest, which helps attacks on side channels.
 
-The unfinished proposal shared-everything-threads is off unless you pass `shared_everything: true` or `--shared-everything`. **It is newer and less tested than the rest: there is no other engine to compare it with, so do not allow it for guests that you do not trust.** With it, several threads run in one store:
+The unfinished proposal shared-everything-threads is off unless you pass `shared_everything: true` or `--shared-everything`. **It is newer and less tested than the rest, so do not allow it for guests that you do not trust.** V8 and Binaryen know parts of it, and CI compares those. For shared functions, waiting for globals, tables and memories with a queue, and thread-local globals there is nobody to compare with. With it, several threads run in one store:
 
 - `max_instructions`, `max_object_memory`, `max_total_memory` and `Component::Store#max_threads` are for all of them together. `max_stack_size` is for each.
 - Shared functions of the host are called from several threads at once.
+- Waiting in a queue blocks only the fiber. Deadlines, `Store#interrupt` and closing the store end it, and with `max_instructions` it costs one instruction per nanosecond. Without any of these a guest can wait forever.
+- Thread-local globals count for `max_total_memory`, for each thread that uses any: 16 bytes for each such global in the store, and up to twice that after it got more of them.
 - A guest whose threads race for the same object, table or global gets a value that one of them wrote, never a mixture or an address that is none. What it makes of that is its own affair.
 - Threads of components run on after the call that started them, until `Component::Store#close`.
 

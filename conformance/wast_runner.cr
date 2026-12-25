@@ -1,9 +1,24 @@
 # Executes one converted testsuite script and prints a result line per command.
-# Driven by run.py, which fails any command that prints no line.
+# Driven by run.py, which fails any command that prints no line. At the end comes a line
+# with the instructions of the functions that were called.
+#
+# `wast_runner convert SCRIPT DIRECTORY` converts a script, and
+# `wast_runner instructions SUITE` lists the instructions that a suite has to call.
 require "../src/awsm"
 require "json"
 require "sync/rw_lock"
+require "./convert"
+require "./instructions"
 include Awsm
+
+if ARGV[0] == "convert"
+  Conversion.new(ARGV[2]).run(ARGV[1])
+  exit
+elsif ARGV[0] == "instructions"
+  puts Instructions.wanted(ARGV[1]).join('\n')
+  exit
+end
+
 alias V = Awsm::Runtime::Value
 PATH   = ARGV[0]
 DIR    = File.dirname(PATH)
@@ -14,6 +29,8 @@ TIER   = {"baseline" => JIT::Tier::Baseline, "optimized" => JIT::Tier::Optimized
 SHARED_EVERYTHING = ARGV[2]? == "shared-everything"
 
 OUTPUT = Sync::RWLock.new
+# What functions that were called contain.
+CALLED = Set(String).new
 
 def rec(type, res, line, msg = "")
   OUTPUT.write do
@@ -110,6 +127,7 @@ def match(j, a : V) : Bool
             when "arrayref"               then {V::Kind::ArrayRef}
             when "eqref"                  then {V::Kind::I31Ref, V::Kind::StructRef, V::Kind::ArrayRef}
             when "anyref"                 then {V::Kind::AnyRef, V::Kind::I31Ref, V::Kind::StructRef, V::Kind::ArrayRef}
+            when "waitqueueref"           then {V::Kind::WaitQueueRef}
             else                               raise "Unknown result type #{t}"
             end
     return false unless kinds.includes?(a.kind)
@@ -205,8 +223,18 @@ class Session
     if a["type"].as_s == "get"
       [inst.export?(a["field"].as_s).as(Runtime::Global).value]
     else
-      inst.call(a["field"].as_s, a["args"].as_a.map { |x| arg(x) })
+      inst.call(a["field"].as_s, a["args"].as_a.map { |x| arg(x) }).tap { note(inst, a["field"].as_s) }
     end
+  rescue e : Error::Trap | Runtime::WasmException
+    note(inst, a["field"].as_s) if inst && a
+    raise e
+  end
+
+  # Remembers what the function *name* contains.
+  private def note(inst : Runtime::ModuleInstance, name : String) : Nil
+    mod = inst.compiled.module
+    return unless export = mod.exports.find { |candidate| candidate.name == name }
+    OUTPUT.write { Instructions.collect(mod, export.index.to_i, CALLED) }
   end
 
   def run(commands : Array(JSON::Any)) : Nil
@@ -294,3 +322,4 @@ class Session
 end
 
 Session.new.run(JSON.parse(File.read(PATH))["commands"].as_a)
+OUTPUT.read { puts "CALLED\t#{CALLED.join('\t')}" }
