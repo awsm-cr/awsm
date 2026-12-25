@@ -105,7 +105,7 @@ def gather(tools, directories, count, seed, pool):
 
 
 def keep_valid(runner, seeds, seed, directory, pool):
-    """Drops most of the invalid files, from which few steps lead anywhere new."""
+    """Drops most of the invalid files, from which few steps lead anywhere new. Returns the others, and what fails already."""
     pick, paths = random.Random(seed), {}
     for kind, files in seeds.items():
         for number, data in enumerate(pick.sample(files, min(len(files), MAX_SEEDS))):
@@ -113,15 +113,15 @@ def keep_valid(runner, seeds, seed, directory, pool):
             with open(path, "wb") as file:
                 file.write(data)
             paths[path] = kind, data
-    names, kept = list(paths), collections.defaultdict(list)
+    names, kept, failures = list(paths), collections.defaultdict(list), []
     for results in pool.map(lambda batch: run(runner, batch), [names[i:i + 50] for i in range(0, len(names), 50)]):
         for path, (verdict, message) in results.items():
             kind, data = paths[path]
             if verdict == "BUG":
-                print("FAILED before any change:", kind, message)
+                failures.append((path, message))
             if verdict != "rejected" or len(data) % 10 == 0:
                 kept[kind].append(data)
-    return kept
+    return kept, failures
 
 
 def generate(seeds, kind, number, seed, directory):
@@ -209,11 +209,14 @@ def main():
     parser.add_argument("--show", type=int, default=40, help="failures to print")
     options = parser.parse_args()
     tools = os.environ.get("WASM_TOOLS") or shutil.which("wasm-tools") or sys.exit("wasm-tools not found")
-    runner, counts, failures = os.path.abspath(options.runner), collections.Counter(), []
+    runner, counts = os.path.abspath(options.runner), collections.Counter()
     with tempfile.TemporaryDirectory() as directory, futures.ThreadPoolExecutor(options.j) as pool:
         seeds = gather(tools, options.seeds, options.generate, options.seed, pool)
-        seeds = keep_valid(runner, seeds, options.seed, directory, pool)
-        kinds = [kind for kind in options.kinds.split(",") if seeds[kind]]
+        seeds, failures = keep_valid(runner, seeds, options.seed, directory, pool)
+        kinds = options.kinds.split(",")
+        missing = [kind for kind in kinds if not seeds[kind]]
+        if missing:
+            sys.exit(f"nothing to start from for {', '.join(missing)}")
         print("starting from", ", ".join(f"{len(seeds[kind])} {kind}" for kind in kinds), flush=True)
         paths = [generate(seeds, kinds[number % len(kinds)], number, options.seed, directory) for number in range(options.count)]
         batches = [paths[i:i + 50] for i in range(0, len(paths), 50)]
