@@ -8,6 +8,8 @@ awsm is meant to run WebAssembly that its host does not trust. This file says wh
 
 In December 2026, an AI agent working for the project reviewed the sandbox: the code generated for both architectures, the runtime, decoders and validators, the Component Model, WASI, `wasi:http`, the AOT cache, the OCI client and the command line. It was given the task of breaking them, and had not written them. It found holes, among them one that let a module forge references and so escape the sandbox. What it found in these shards was fixed. That is evidence of what was wrong, not proof that nothing else is. The reviewer belonged to the project and used the same kind of tool that wrote much of the code, so expect shared blind spots.
 
+Later that month another AI agent of the project reviewed what the first had left out or could not see yet: the optimizer, the generator and runtime of bindings, the composition of components, debug information and the profiler, threads and shared memories, filters for HTTP, the limits for compiling, and the guards against speculative execution. It did not review the garbage collector and fibers that components written in Crystal bring along, which run inside of the sandbox. It found no way out of the sandbox. It did find ways around gas metering for modules that were not validated, small inputs that took gigabytes or minutes, names that forged output on a terminal or changed generated bindings, streams that bindings took for others, and components that raised errors which are not awsm's. These were fixed, and random tests were added for the optimizer, bindings and composition. This was not an independent audit either, and it did not run anything on `x86_64`.
+
 If a breakout would be serious for you, do not make awsm the only barrier. Run it in a process with few privileges, in a container or virtual machine, with limits of the operating system on memory and processor time.
 
 ## What is defended
@@ -86,6 +88,7 @@ end
 Limits are for each store, so also limit how many guests run at the same time. Time that a guest spends waiting for the host does not count as instructions: use a time limit as well.
 
 - **Loading and compiling** do not count as instructions. `#max_compile_work` bounds them in units that take some ten to hundred nanoseconds each: a megabyte of ordinary code needs about a million to load and two million more to compile completely, but a hostile module can ask for hundreds of times that. To stop them after some time, load in the block of `WorkLimit#apply` and call `WorkLimit#interrupt` from another fiber or thread. A function whose compilation was stopped is as if it had never been called, and other stores can still use the module. Their memory is not limited, except by the work and the size of the input, so limit that too.
+- **Gas metering** by `awsm-opt` is for deterministic prices, not a replacement for `max_instructions`. Its counter belongs to an instance, so every thread that a program starts with `wasi-threads` gets a full one. If the module exports its counter, whoever can use the exports can change it.
 - **Storage** is not limited, except that a file in a `vfs` may have at most 1 GiB. Give guests a `vfs` with quotas, as above, or a host directory on a volume of its own.
 
 ### Networks
@@ -162,6 +165,7 @@ Names from a module can contain anything, including control characters. They app
 - Random modules, whose results must be the same in every configuration and in [wasmtime](https://wasmtime.dev), also while several threads share one that is being optimized
 - Generated code of both architectures and tiers, in which a test follows every address to see that nothing unguarded is used
 - Mutated modules, components, WAT and WIT, which must be refused properly or run the same in both tiers. Every run of CI uses another seed. See [`conformance`](conformance#broken-input)
+- Random modules after `awsm-opt`, which must do the same as before; random components composed in random ways; and bindings for random WIT, for hosts and guests, with names chosen to break them. These are in the directory `conformance` of each shard
 
 ## Reporting a vulnerability
 
