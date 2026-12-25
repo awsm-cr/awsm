@@ -211,6 +211,7 @@ def main():
     a.add_argument("--only", default="", help="comma-separated command types")
     a.add_argument("--timeout", type=float, default=30); a.add_argument("-j", type=int, default=os.cpu_count())
     a.add_argument("-v", action="store_true", help="print each failure")
+    a.add_argument("--removed", default="", help="comma-separated instructions that this runner removes from modules, such as nop for an optimizer: that they are not called is no failure")
     o = a.parse_args()
     tools = os.environ.get("WASM_TOOLS") or shutil.which("wasm-tools") or sys.exit("wasm-tools not found")
     os.makedirs(o.work, exist_ok=True); 
@@ -246,7 +247,7 @@ def main():
     if SUPERSEDED[o.suite]: print(f"{left_out} superseded assertions left out")
     for x in superseded: got.add(f"{x} is listed in SUPERSEDED but passes")
     if not o.filter:
-        wanted = set(subprocess.run([os.path.abspath(o.runner), "instructions", o.suite], check=True, stdout=subprocess.PIPE).stdout.decode().split("\n")) - {""}
+        wanted = set(subprocess.run([os.path.abspath(o.runner), "instructions", o.suite], check=True, stdout=subprocess.PIPE).stdout.decode().split("\n")) - {""} - set(o.removed.split(","))
         never = NEVER_CALLED[o.suite].keys()
         gaps = [f"no script calls {x}" for x in sorted(wanted - called - never)] + [f"{x} is listed in NEVER_CALLED but called" for x in never & called]
         got.update(gaps)
