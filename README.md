@@ -18,7 +18,7 @@ A WebAssembly 3.0 and WASI runtime in pure Crystal, with a tiered JIT compiler f
 | [`awsm-validator`](https://github.com/awsm-cr/awsm-validator) | Static WebAssembly 3.0 module validator |
 | [`awsm-jit`](https://github.com/awsm-cr/awsm-jit) | Tiered compiler to `aarch64` and `x86_64` machine code |
 | [`awsm-runtime`](https://github.com/awsm-cr/awsm-runtime) | Links, instantiates and runs core modules |
-| [`awsm-wit`](https://github.com/awsm-cr/awsm-wit) | Standalone WIT 0.2 & 0.3 lexer, AST, parser, and printer |
+| [`awsm-wit`](https://github.com/awsm-cr/awsm-wit) | WIT parser, resolver and printer, and conversion from and to components |
 | [`awsm-component-ast`](https://github.com/awsm-cr/awsm-component-ast) | Component Model AST and type definitions |
 | [`awsm-component-wasm`](https://github.com/awsm-cr/awsm-component-wasm) | Component Model binary decoder and encoder |
 | [`awsm-component-validator`](https://github.com/awsm-cr/awsm-component-validator) | Component Model static validator |

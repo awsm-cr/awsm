@@ -9,7 +9,7 @@
 # - `awsm-validator`: Core module validator
 # - `awsm-jit`: Multi-tier Fiber-cooperative JIT compiler
 # - `awsm-runtime`: Core execution engine (Store, Memory, GCHeap, SIMD, v3/GC)
-# - `awsm-wit`: WIT 0.3 lexer, AST, parser & printer
+# - `awsm-wit`: WIT parser, resolver, printer and codec
 # - `awsm-component-ast`: Component Model AST & type definitions
 # - `awsm-component-wasm`: Component binary decoder & encoder
 # - `awsm-component-validator`: Component Model validator
