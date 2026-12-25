@@ -89,7 +89,7 @@ Limits are for each store, so also limit how many guests run at the same time. T
 ### Networks
 
 - Leave `Config#tcp` and `#udp` unset unless the guest needs sockets, and set `Config#allow_listen = false` unless it must accept connections.
-- `VSock::TCP.system` reaches everything that the host reaches, including `localhost` and the metadata services of clouds. Wrap it in the filtering provider of [`vsock`](https://github.com/virtual-io-cr/vsock), and allow the hosts it needs by name instead of blocking others. A rule set that has only address ranges still lets the guest look up any name. Blocking private networks does not recognise IPv4 addresses inside of NAT64 or 6to4 addresses, so block `64:ff9b::/96` and `2002::/16` too if your network translates them.
+- `VSock::TCP.system` reaches everything that the host reaches, including `localhost` and the metadata services of clouds. Wrap it in the filtering provider of [`vsock`](https://github.com/virtual-io-cr/vsock), and allow the hosts it needs by name instead of blocking others. Add `block_unlisted_names!`: rules that have only addresses let a guest look up any name, and the query can carry data out. If it needs no names at all, set `Config#allow_name_lookup = false`. `block_private_networks!` covers all special-purpose ranges, including those that carry IPv4 addresses, such as NAT64.
 - For HTTP prefer `WASI::HTTP::Policy` with `allowed_hosts`. It checks the address it connects to, and refuses private ones.
 
 ### Serving
