@@ -110,7 +110,7 @@ Give every thread of the operating system a store of its own. Compiled modules a
 
 ### Names and messages
 
-Names from a module can contain anything, including control characters. They appear in error messages and backtraces, so escape them before you print them to a terminal or a page.
+Names from a module can contain anything, including control characters. They appear in error messages and backtraces, so escape them before you print them to a terminal or a page. The `awsm` command does that.
 
 ### Registries and the AOT cache
 
