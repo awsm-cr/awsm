@@ -5,7 +5,7 @@ class Disagreements
   record Difference, extension : String, pattern : Regex, reason : String
 
   DIFFERENCES = [
-    Difference.new(".wat", /\A[^(]*\z/, "a file without fields, which is a module because the parentheses around fields may be left out"),
+    Difference.new(".wat", /\A([^(]|(\(;(?:[^;(]|;(?!\))|\((?!;)|(?2))*+;\)))*+\z/, "a file without fields, which is a module because the parentheses around fields may be left out"),
     Difference.new(".wat", /\((data|elem)(\s|\(;.*?;\)|\$\S+)*\d/m, "a bare index in an active segment, from before there was `(memory 0)`"),
     Difference.new(".wat", /\\u\{[0-9a-fA-F_]*(__|_\})|\\u\{_/, "misplaced underscores in an escaped character"),
     Difference.new(".wat", /\(@[^\s"();]+"/, "a string right after the name of an annotation, which the specification allows"),
@@ -45,7 +45,7 @@ class Disagreements
   # also mean something else, so they count only with one of these problems.
   UNREADABLE    = /invalid value type|unknown 0xfe|illegal opcode|unknown opcode|heap type|leading byte|mutability|memop|memory order|unexpected/
   UNKNOWN_TEXT  = /waitqueue|thread_local|\bpublish\b|\b(struct|array|global|table)\.wait\b|\bmemory\.wait(32|64)\b|\b(i32|i64)\.atomic\.[\w.]+(\s|\(;.*?;\)|\$\S+)+(acqrel|seqcst)|\batomic\.fence(\s|\(;.*?;\))+(acqrel|seqcst)/m
-  UNKNOWN_BYTES = /[\x5B\x5C]|\xFE[\x05-\x0C\x0F]|\xFE\x03\x01|\xFE[\x10-\x4E][\x10-\x1F\x50-\x5F]|[\x64-\x7F][\x04\x05]/
+  UNKNOWN_BYTES = /[\x5B\x5C]|\xFE[\x05-\x0C\x0F]|\xFE\x03\x01|\xFE[\x10-\x4E][\x10-\x1F\x50-\x5F]|[\x64-\x7F][\x08\x09]/
 
   def initialize(@tools : String, @shared_everything : Bool)
   end
