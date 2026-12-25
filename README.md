@@ -139,7 +139,7 @@ end
 puts instance.call("add", 5, 3).first.as_i32
 ```
 
-A trapping guest raises `Awsm::Error::Trap`. Pass `Awsm::Runtime::ExecutionLimits` to `Awsm::Engine.new` to limit instructions, stack, memory and tables.
+A trapping guest raises `Awsm::Error::Trap`. Pass `Awsm::Runtime::ExecutionLimits` to `Awsm::Engine.new` to limit instructions, stack, memories, tables and garbage collected objects.
 
 More programs are in [`examples/`](examples).
 
