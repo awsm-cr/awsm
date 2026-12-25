@@ -113,6 +113,13 @@ Everything may be used from several threads. Compiled modules and components, sh
 - `Memory#read` and `#write` do not wait for the store. They never leave the memory, but on another thread than the guest's they may see or leave a value that is half written.
 - Do not resume fibers in other ways than through Crystal's scheduler, `Channel` and the like: a fiber gives up its stores in `Fiber.suspend`.
 
+Guests can only start threads if you set `WASI::Config#max_threads`, or pass `--threads` to `awsm run`. Then:
+
+- `max_instructions` and `max_total_memory` are for all threads of a program together. Each thread notices only after up to 200,000 instructions that others have used up the former.
+- `max_stack_size` and `max_object_memory` are for each thread, so multiply them by the number of threads.
+- Host functions that you define are called from several threads at once if you set `Config#thread_context`.
+- Threads that share memory can build a precise clock, whatever clocks you give the guest, which helps attacks on side channels.
+
 ### Names and messages
 
 Names from a module can contain anything, including control characters. They appear in error messages and backtraces, so escape them before you print them to a terminal or a page. The `awsm` command does that.

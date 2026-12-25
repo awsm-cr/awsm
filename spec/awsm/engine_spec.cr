@@ -115,6 +115,40 @@ describe Awsm::Engine do
       expect_raises(Awsm::Error::ExportNotFound) { engine.instantiate(engine.load_wat("(module)")).run }
     end
 
+    it "runs programs with threads if they may have any" do
+      engine = Awsm::Engine.new
+      mod = engine.load_wat(<<-WAT)
+        (module
+          (import "env" "memory" (memory 1 1 shared))
+          (import "wasi" "thread-spawn" (func $spawn (param i32) (result i32)))
+          (func $start (drop (i32.atomic.rmw.add (i32.const 0) (i32.const 100))))
+          (start $start)
+          (func (export "wasi_thread_start") (param i32 i32)
+            (drop (i32.atomic.rmw.add (i32.const 0) (i32.const 1)))
+            (drop (memory.atomic.notify (i32.const 0) (i32.const 1)))
+            (if (i32.eqz (local.get 1)) (then unreachable)))
+          (func (export "run") (param i32) (result i32)
+            (drop (call $spawn (local.get 0)))
+            (drop (memory.atomic.wait32 (i32.const 4) (i32.const 0) (i64.const 50_000_000)))
+            (i32.atomic.load (i32.const 0)))
+          (func (export "main") (result i32) (i32.atomic.load (i32.const 0))))
+        WAT
+      expect_raises(Awsm::Error::ImportError) { engine.instantiate_wasi(mod, Awsm::WASI::Config.new) }
+      # An instance for each thread, each of which runs the start function.
+      instance = engine.instantiate_wasi(mod, &.max_threads=(1))
+      instance.call("run", 1).first.as_i32.should eq(201)
+      instance.run.should eq(201)
+
+      instance = engine.instantiate_wasi(mod, &.max_threads=(1))
+      expect_raises(Awsm::Error::Trap, "unreachable") { instance.call("run", 0) }
+      expect_raises(Awsm::Error::Trap, "unreachable") { instance.run }
+
+      # Modules without threads do not notice.
+      engine.instantiate_wasi(engine.load_file(HELLO), &.max_threads=(1)).run.should eq(0)
+      no_start = engine.load_wat(%[(module (import "wasi" "thread-spawn" (func (param i32) (result i32))))])
+      expect_raises(Awsm::Error::ImportError, "wasi_thread_start") { engine.instantiate_wasi(no_start, &.max_threads=(1)) }
+    end
+
     it "combines WASI with other imports" do
       engine = Awsm::Engine.new
       mod = engine.load_wat(%[(module (import "env" "code" (func (result i32))) (func (result i32) call 0) (export "main" (func 1)))])

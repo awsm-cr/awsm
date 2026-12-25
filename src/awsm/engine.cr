@@ -74,6 +74,8 @@ module Awsm
     # end
     # exit_code = instance.run
     # ```
+    #
+    # Programs that start threads also need `WASI::Config#max_threads`.
     def instantiate_wasi(mod : Runtime::CompiledModule, & : WASI::Config ->) : Instance
       config = WASI::Config.new
       yield config
@@ -92,9 +94,22 @@ module Awsm
         linker = Runtime::Linker.new
         WASI::Preview1.link(linker, context)
         yield linker
-        build(mod, linker, context)
+        with_wasi(mod, linker, context)
       rescue ex
         context.close
+        raise ex
+      end
+    end
+
+    private def with_wasi(mod : Runtime::CompiledModule, linker : Runtime::Linker, context : WASI::Preview1::Context) : Instance
+      unless context.config.max_threads > 0 && WASI::Preview1::Threads.used_by?(mod)
+        return build(mod, linker, context)
+      end
+      threads = WASI::Preview1::Threads.new(context, mod, linker, @limits)
+      begin
+        Instance.new(threads.run { threads.instantiate }, context, threads)
+      rescue ex
+        threads.close
         raise ex
       end
     end

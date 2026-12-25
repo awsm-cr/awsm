@@ -5,13 +5,17 @@ class Awsm::Engine
     getter runtime : Runtime::ModuleInstance
 
     # :nodoc:
-    def initialize(@runtime, @wasi : WASI::Preview1::Context? = nil)
+    def initialize(@runtime, @wasi : WASI::Preview1::Context? = nil, @threads : WASI::Preview1::Threads? = nil)
     end
 
     # Calls an exported function and returns its results.
     #
     # Crystal numbers are passed as the WebAssembly type of the same width;
     # `Value`s are passed as they are.
+    #
+    # If the guest starts threads, they continue after the call, until `#close`.
+    # Whatever ends one of them ends all, and is raised here.
+    #
     # Raises `Error::Trap` if the guest traps and `WASI::Exit` if it exits.
     def call(name : String, *args : Int32 | Int64 | Float32 | Float64 | Value) : Array(Value)
       call(name, args.map { |arg| wrap(arg) }.to_a.map(&.as(Value)))
@@ -30,7 +34,11 @@ class Awsm::Engine
       params.zip(args) do |param, arg|
         raise Error::RuntimeError.new("#{name} expects #{param}, got #{arg}") unless fits?(param, arg.kind)
       end
-      runtime.call(name, args)
+      if threads = @threads
+        threads.run { runtime.call(name, args) }
+      else
+        runtime.call(name, args)
+      end
     end
 
     # Runs the program: calls `_start`, or else `main` without arguments.
@@ -65,8 +73,10 @@ class Awsm::Engine
       runtime.export?(name).as?(Runtime::Memory)
     end
 
-    # Closes the files and sockets the guest left open. `#run` does this itself.
+    # Ends the threads that the guest started, and closes the files and sockets it
+    # left open. `#run` does this itself.
     def close : Nil
+      @threads.try(&.close)
       @wasi.try(&.close)
     end
 
