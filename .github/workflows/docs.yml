@@ -21,4 +21,4 @@ jobs:
       - run: shards install
       - run: |
           crystal docs --format=json --project-name=x --project-version=0 src/*.cr > docs.json
-          python3 .awsm/.github/scripts/undocumented.py < docs.json
+          crystal run .awsm/.github/scripts/undocumented.cr < docs.json

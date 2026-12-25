@@ -183,7 +183,7 @@ crystal spec --verbose
 
 # Run the official WebAssembly testsuite, see conformance/README.md
 crystal build --release conformance/wast_runner.cr -o wast_runner
-python3 conformance/run.py ./wast_runner
+crystal run conformance/run.cr -- ./wast_runner
 
 # Run benchmarks
 crystal run --release benchmarks/bench.cr

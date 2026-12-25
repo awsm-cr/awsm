@@ -1,4 +1,4 @@
-# Which instructions the functions contain that scripts call, so that run.py can check
+# Which instructions the functions contain that scripts call, so that run.cr can check
 # that none is left out.
 module Instructions
   extend self

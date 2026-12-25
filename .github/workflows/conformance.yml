@@ -95,12 +95,15 @@ jobs:
           crystal build --release conformance/wast_runner.cr -o wast_runner
           crystal build --release conformance/differential.cr -o differential
           crystal build conformance/fuzz.cr -o fuzz
+          crystal build conformance/run.cr -o run_testsuite
+          crystal build conformance/run_differential.cr -o run_differential
+          crystal build --release conformance/run_fuzz.cr -o run_fuzz
           crystal build conformance/engines/run.cr -o engines
           crystal build conformance/engines/compare.cr -o compare_engines
       - uses: actions/cache@v4
         with:
           path: awsm/conformance/.work
-          key: testsuite-${{ env.WASM_TOOLS_VERSION }}-${{ hashFiles('awsm/conformance/run.py') }}
+          key: testsuite-${{ env.WASM_TOOLS_VERSION }}-${{ hashFiles('awsm/conformance/suites.cr', 'awsm/conformance/run.cr') }}
       - name: Run the testsuites in every mode
         working-directory: awsm
         run: |
@@ -108,7 +111,7 @@ jobs:
           for suite in core threads shared-everything; do
             for mode in default metered baseline optimized encode text; do
               echo "::group::$suite $mode"
-              python3 conformance/run.py ./wast_runner --suite $suite --mode $mode || status=1
+              ./run_testsuite ./wast_runner --suite $suite --mode $mode || status=1
               echo "::endgroup::"
             done
           done
@@ -117,7 +120,7 @@ jobs:
         if: success() || failure()
         working-directory: awsm
         # Different modules every time. The log has the seed to repeat a run with.
-        run: python3 conformance/differential.py ./differential --seed ${{ github.run_number }}0000
+        run: ./run_differential ./differential --seed ${{ github.run_number }}0000
       - name: Compare shared-everything threads with V8 and Binaryen
         if: success() || failure()
         working-directory: awsm
@@ -127,8 +130,8 @@ jobs:
         working-directory: awsm
         run: |
           status=0
-          python3 conformance/fuzz.py ./fuzz --seed ${{ github.run_number }} --count 4000 --seeds conformance/.work/json --keep broken || status=1
-          python3 conformance/fuzz.py ./fuzz --shared-everything --seed ${{ github.run_number }} --count 2000 --seeds conformance/.work/shared-everything-json --keep broken/shared-everything || status=1
+          ./run_fuzz ./fuzz --seed ${{ github.run_number }} --count 4000 --seeds conformance/.work/json --keep broken || status=1
+          ./run_fuzz ./fuzz --shared-everything --seed ${{ github.run_number }} --count 2000 --seeds conformance/.work/shared-everything-json --keep broken/shared-everything || status=1
           exit $status
       - uses: actions/upload-artifact@v4
         if: failure()

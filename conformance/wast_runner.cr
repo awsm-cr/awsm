@@ -1,5 +1,5 @@
 # Executes one converted testsuite script and prints a result line per command.
-# Driven by run.py, which fails any command that prints no line. At the end comes a line
+# Driven by run.cr, which fails any command that prints no line. At the end comes a line
 # with the instructions of the functions that were called.
 #
 # `wast_runner convert SCRIPT DIRECTORY` converts a script, and

@@ -1,5 +1,5 @@
 # Gives files that may be malformed to every parser and validator, and runs the
-# modules that pass. Driven by fuzz.py.
+# modules that pass. Driven by run_fuzz.cr.
 #
 # Prints for each file, separated by tabs: START and the file, then DONE, the
 # file, the verdict, a message, the milliseconds it took and the most memory

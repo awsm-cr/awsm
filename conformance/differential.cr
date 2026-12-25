@@ -1,5 +1,5 @@
 # Runs the exported functions of modules with random arguments in every
-# configuration of the compiler. Driven by differential.py.
+# configuration of the compiler. Driven by run_differential.cr.
 #
 # Prints one line per call, with tabs between file, function, arguments and
 # result, and one that starts with DIFF if configurations disagree. Each call gets a
