@@ -51,7 +51,8 @@ parser = OptionParser.new do |options|
 end
 parser.parse
 runner = File.expand_path(ARGV[0]? || Driver.fail(parser.to_s))
-TOOLS = Driver.tool("WASM_TOOLS", "wasm-tools")
+TOOLS         = Driver.tool("WASM_TOOLS", "wasm-tools")
+TOOLS_VERSION = Driver.run!(TOOLS, ["--version"]).output.strip
 
 # Every command of a converted script, including those of its threads.
 def commands(path : String) : Array(JSON::Any)
@@ -67,11 +68,13 @@ def collect(script : JSON::Any, all : Array(JSON::Any)) : Nil
   end
 end
 
-# Converts a script with wasm-tools, unless that was done before.
+# Converts a script with wasm-tools, unless that was done before with the same tool, from
+# the same commits.
 def convert(suite : Suite, name : String, script : String, directory : String) : String
   place = File.join(directory, name.gsub('/', '_'))
-  json = File.join(place, "t.json")
-  return json if File.exists?(json)
+  json, origin = File.join(place, "t.json"), File.join(place, "origin")
+  current = "#{TOOLS_VERSION}\n#{suite.sources.join('\n', &.commit)}\n"
+  return json if File.exists?(json) && File.exists?(origin) && File.read(origin) == current
   Dir.mkdir_p(place)
   if spellings = suite.spellings
     text = File.read(script)
@@ -85,6 +88,7 @@ def convert(suite : Suite, name : String, script : String, directory : String) :
     Dir.glob(File.join(place, "*.wasm")) { |file| update_encoding(file) }
   end
   File.rename("#{json}.tmp", json)
+  File.write(origin, current)
   json
 end
 
