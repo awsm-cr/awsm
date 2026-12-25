@@ -1,0 +1,131 @@
+# Security
+
+awsm is meant to run WebAssembly that its host does not trust. This file says what that covers, what it does not, and how to configure awsm for hostile code. It applies to all `awsm-*` shards.
+
+## State of review
+
+**awsm has not had an independent security audit.**
+
+In December 2026, an AI agent working for the project reviewed the sandbox: the code generated for both architectures, the runtime, decoders and validators, the Component Model, WASI, `wasi:http`, the AOT cache, the OCI client and the command line. It was given the task of breaking them, and had not written them. It found holes, among them one that let a module forge references and so escape the sandbox. What it found in these shards was fixed. That is evidence of what was wrong, not proof that nothing else is. The reviewer belonged to the project and used the same kind of tool that wrote much of the code, so expect shared blind spots.
+
+If a breakout would be serious for you, do not make awsm the only barrier. Run it in a process with few privileges, in a container or virtual machine, with limits of the operating system on memory and processor time.
+
+## What is defended
+
+Attackers may control any of these: core modules and components, their WAT, WIT or WAST text, their debug information, the arguments they pass to the host, the timing of their calls, peers on a network that a guest was granted, clients of `awsm serve`, and OCI registries.
+
+They should not be able to:
+
+- read or write memory outside of the guest's own memories, tables and objects, or run machine code that awsm did not generate
+- use a file, directory, address, environment variable or handle that was not granted, to the guest or to another component that did not pass it on
+- crash the process, or raise anything but an `Awsm::Error::Base` from awsm's own code
+- exceed the limits below
+
+A way to do any of this is a vulnerability. So is input that takes far more time or memory to decode, validate or compile than its size explains.
+
+## What is not defended
+
+- **Side channels.** There are no defences against Spectre and similar attacks, or against measuring time. Do not keep secrets in a process that runs hostile code. `Config#monotonic_clock` and `#wall_clock` can give guests coarser clocks, which makes such attacks harder but does not prevent them.
+- **Host functions you define.** They run with all rights of the process. Check every argument, and every address and length that you read from a memory.
+- **What you grant.** A guest may do everything to a directory that it can write to, and tell anything it knows to a host that it can reach. Looking up a name can also carry information out.
+- **The host's own configuration**: other programs of the same user, who can read the key of the AOT cache, and people who can change awsm's files.
+- **Unlimited resources.** Nothing limits instructions, time or storage unless you do.
+
+## Running hostile code
+
+Defaults grant nothing, but they are generous with memory and allow a guest to run forever. Set at least a limit of time and one of memory:
+
+```crystal
+require "awsm"
+
+limits = Awsm::Runtime::ExecutionLimits.new(
+  max_instructions: 1_000_000_000, # makes code somewhat slower
+  max_memory_pages: 1024,          # 64 MiB for each memory
+  max_total_memory: 64_u64 << 20,  # for all memories and tables
+  max_table_elements: 100_000,
+  max_array_size: 16_u64 << 20,
+  max_object_memory: 64_u64 << 20)
+
+engine = Awsm::Engine.new(limits)
+
+config = Awsm::WASI::Config.new
+config.max_descriptors = 64
+config.preopen("/scratch", vfs: VFS::FileSystem.new(VFS::MemoryProvider.new(
+  max_file_size: 16_i64 << 20, max_total_bytes: 64_i64 << 20, max_entries: 1000)))
+
+begin
+  # Everything can fail: loading, instantiating and running.
+  mod = engine.load_file("untrusted.wasm")
+  instance = engine.instantiate_wasi(mod, config)
+  spawn do
+    sleep 10.seconds
+    instance.runtime.store.interrupt
+  end
+  puts "exit code: #{instance.run}"
+rescue error : Awsm::Error::Base
+  puts "failed: #{error.message}"
+end
+```
+
+### Limits
+
+| Limit | Default | Bounds |
+| --- | --- | --- |
+| `ExecutionLimits#max_instructions` | none | Work of one call from the host. Bulk operations count by size. Components share it between all their instances, threads and callbacks |
+| `Store#interrupt` | | Time. Does not stop a host function that is running |
+| `#max_stack_size` | 1 MiB | Stack of one call |
+| `#max_memory_pages`, `#max_table_elements` | 4 GiB, ten million | Each memory or table |
+| `#max_total_memory` | 8 GiB | All memories and tables of a store |
+| `#max_array_size`, `#max_object_memory` | 1 GiB, 4 GiB | One array; all garbage collected objects of a store |
+| `Component::Store#max_handles`, `#max_threads`, `#max_instances` | 1,000,000, 10,000, 10,000 | Handles, threads and instances of components |
+| `Component::Store#max_call_size` | 256 MiB | Values passed in one call between components or to the host |
+| `WASI::Config#max_descriptors` | 1024 | Open files and sockets, calls in progress, and closing connections |
+
+Limits are for each store, so also limit how many guests run at the same time. Time that a guest spends waiting for the host does not count as instructions: use a time limit as well.
+
+- **Compiling** is not counted and cannot be interrupted. Its time grows with the size of the module, so limit the size of what you accept.
+- **Storage** is not limited, except that a file in a `vfs` may have at most 1 GiB. Give guests a `vfs` with quotas, as above, or a host directory on a volume of its own.
+
+### Networks
+
+- Leave `Config#tcp` and `#udp` unset unless the guest needs sockets, and set `Config#allow_listen = false` unless it must accept connections.
+- `VSock::TCP.system` reaches everything that the host reaches, including `localhost` and the metadata services of clouds. Wrap it in the filtering provider of [`vsock`](https://github.com/virtual-io-cr/vsock), and allow the hosts it needs by name instead of blocking others. A rule set that has only address ranges still lets the guest look up any name. Blocking private networks does not recognise IPv4 addresses inside of NAT64 or 6to4 addresses, so block `64:ff9b::/96` and `2002::/16` too if your network translates them.
+- For HTTP prefer `WASI::HTTP::Policy` with `allowed_hosts`. It checks the address it connects to, and refuses private ones.
+
+### Serving
+
+- Set `ComponentHandler#time_limit`, or `--timeout` for `awsm serve`. There is no default, and requests that never finish would occupy all connections.
+- `serve` handles up to 256 connections at a time, each of whose instances may use `--max-memory`, which is 256 MiB by default. Lower it, or make sure that the host has that much.
+- Put a reverse proxy in front of it that limits clients. One that sends its request slowly keeps a connection for as long as it sends anything.
+
+### Command line
+
+```bash
+awsm run --timeout 10 --fuel 1000000000 --max-memory 64 --max-resources 64 untrusted.wasm
+```
+
+### Threads
+
+Give every thread of the operating system a store of its own. Compiled modules and components, shared memories, and the directories of a `Config` may be used from several at a time. Stores, and the tables, globals and unshared memories in them, may not: using one from two threads at once can corrupt memory.
+
+### Names and messages
+
+Names from a module can contain anything, including control characters. They appear in error messages and backtraces, so escape them before you print them to a terminal or a page.
+
+### Registries and the AOT cache
+
+- Refer to OCI artifacts by digest if the registry or its users could change a tag. Digests are always verified.
+- A registry chooses where its clients ask for tokens, so use credentials that are only valid for that registry.
+- Machine code in the AOT cache is only loaded if it was signed with the key of the user who runs awsm. Keep that key out of reach of guests, like everything in your home directory.
+
+## How it is tested
+
+- All 65,535 commands of the official WebAssembly testsuite, in both compiler tiers, with and without instruction counting, on `aarch64` and `x86_64`
+- Random modules, whose results must be the same in every configuration and in [wasmtime](https://wasmtime.dev), also while several threads share one that is being optimized
+- Mutated modules, components, WAT and WIT, which must be refused properly or run the same in both tiers. Every run of CI uses another seed. See [`conformance`](conformance#broken-input)
+
+## Reporting a vulnerability
+
+Please do not open a public issue. Use **Report a vulnerability** in the *Security* tab of the [repository](https://github.com/awsm-cr/awsm/security/advisories/new), for all shards. Include the module or input, the configuration, the version and the architecture. A crash is worth reporting even if you do not know whether it can be exploited.
+
+Fixes are made for the latest version only.
