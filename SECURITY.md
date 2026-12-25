@@ -86,7 +86,7 @@ end
 | `Component::Store#max_call_size` | 256 MiB | Values passed in one call between components or to the host |
 | `WASI::Config#max_descriptors` | 1024 | Open files and sockets, calls in progress, and closing connections |
 
-Each memory with 32-bit addresses also takes a little more than 4 GiB of address space, but not of memory, even if its maximum is a single page. A process usually has room for about 32,000 of them, and for only about 120 where the system gives it 39 bits of address space. A limit such as `ulimit -v` must leave that much. If there is no room, creating the memory raises an error; it is never used without protection. A module can have 100 memories, so a limit of instances alone does not bound this.
+Each memory with 32-bit addresses also takes a little more than 4 GiB of address space, but not of memory, even if its maximum is a single page. A process usually has room for about 32,000 of them, and for only about 120 where the system gives it 39 bits of address space. A limit such as `ulimit -v` must leave that much. If there is no room, creating the memory raises an error, and no code runs without this protection. A module can have 100 memories, so a limit of instances alone does not bound this.
 
 Limits are for each store, so share a `MemoryBudget` between them (`Awsm::Engine.new(memory_budget: …)` does it for everything the engine runs), and also limit how many guests run at the same time. Time that a guest spends waiting for the host does not count as instructions: use a time limit as well.
 
@@ -170,7 +170,9 @@ What it does not do:
 - Guests can still measure what others do with caches and other shared parts of the processor.
 - awsm does not ask the processor for timing that does not depend on data (`DIT` on Arm, `DOITM` on Intel). On Arm, a program can set it for the thread before it calls a guest that does cryptography.
 
-The guards of generated code are not free. On an Apple M5, six small Rust programs took about 5 to 25 percent more cycles once optimized, most where one load gives the address of the next, and up to about 5 percent more in baseline code. Loops that do little but check took up to about 45 percent more. They are on by default because awsm is made for code that its host does not trust. Programs that only run code they trust can leave them out with `-Dawsm_no_speculation_guards` when they are compiled.
+This costs ordinary programs little. On an Apple M5, six small Rust programs and two loops written by hand took 0.7 percent more cycles once optimized than without guards, and at most 2.2 percent more. In baseline code there was no difference on average, and at most 2.4 percent. What remains are the guards of indirect calls, tables, arrays and casts: a loop that does nothing but cast the same reference took about 40 percent more. It was not measured on `x86_64`. Guards are on by default because awsm is made for code that its host does not trust. Programs that only run code they trust can leave them out with `-Dawsm_no_speculation_guards` when they are compiled. Memories reserve their address space either way.
+
+On macOS, reserving and releasing that much address space takes about 15 µs for each memory, so what up to 64 memories leave behind is used again for others, with new pages.
 
 ### Names and messages
 
