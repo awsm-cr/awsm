@@ -2,16 +2,22 @@
 # Driven by run.py, which fails any command that prints no line.
 require "../src/awsm"
 require "json"
+require "sync/rw_lock"
 include Awsm
 alias V = Awsm::Runtime::Value
-path = ARGV[0]; dir = File.dirname(path)
+PATH   = ARGV[0]
+DIR    = File.dirname(PATH)
 MODE   = ARGV[1]? || "default"
 LIMITS = Runtime::ExecutionLimits.new(max_instructions: MODE == "metered" ? 1_u64 << 40 : nil)
 TIER   = {"baseline" => JIT::Tier::Baseline, "optimized" => JIT::Tier::Optimized}[MODE]? || JIT::Tier::Automatic
 
+OUTPUT = Sync::RWLock.new
+
 def rec(type, res, line, msg = "")
-  puts "CMD\t#{res}\t#{type}\t#{line}\t#{res == "ok" ? "" : msg.scrub.gsub(/\s+/, ' ')[0, 200]}"
-  STDOUT.flush
+  OUTPUT.write do
+    puts "CMD\t#{res}\t#{type}\t#{line}\t#{res == "ok" ? "" : msg.scrub.gsub(/\s+/, ' ')[0, 200]}"
+    STDOUT.flush
+  end
 end
 
 class Unsup < Exception; end
@@ -110,17 +116,19 @@ def match(j, a : V) : Bool
   end
 end
 
-store = Runtime::Store.new; linker = Runtime::Linker.new
 alias T = Types::ValueType
-{"print" => [] of T, "print_i32" => [T::I32], "print_i64" => [T::I64], "print_f32" => [T::F32], "print_f64" => [T::F64], "print_i32_f32" => [T::I32, T::F32], "print_f64_f64" => [T::F64, T::F64]}.each do |n, p|
-  linker.define_host_function("spectest", n, Types::FuncType.new(p, [] of T)) { [] of V }
-end
-{ {"global_i32", T::I32, V.i32(666)}, {"global_i64", T::I64, V.i64(666)}, {"global_f32", T::F32, V.f32(666.6_f32)}, {"global_f64", T::F64, V.f64(666.6)} }.each do |n, t, v|
-  linker.define("spectest", n, Runtime::Global.new(Types::GlobalType.new(t, false), v))
-end
-linker.define("spectest", "memory", Runtime::Memory.new(Types::Limits.new(1_u32, 2_u32)))
-{"table" => false, "table64" => true}.each do |name, wide|
-  linker.define("spectest", name, Runtime::Table.new(Types::TableType.new(Types::Limits.new(10, 20, memory64: wide), T::FuncRef)))
+
+def spectest(linker) : Nil
+  {"print" => [] of T, "print_i32" => [T::I32], "print_i64" => [T::I64], "print_f32" => [T::F32], "print_f64" => [T::F64], "print_i32_f32" => [T::I32, T::F32], "print_f64_f64" => [T::F64, T::F64]}.each do |n, p|
+    linker.define_host_function("spectest", n, Types::FuncType.new(p, [] of T)) { [] of V }
+  end
+  { {"global_i32", T::I32, V.i32(666)}, {"global_i64", T::I64, V.i64(666)}, {"global_f32", T::F32, V.f32(666.6_f32)}, {"global_f64", T::F64, V.f64(666.6)} }.each do |n, t, v|
+    linker.define("spectest", n, Runtime::Global.new(Types::GlobalType.new(t, false), v))
+  end
+  linker.define("spectest", "memory", Runtime::Memory.new(Types::Limits.new(1_u32, 2_u32)))
+  {"table" => false, "table64" => true}.each do |name, wide|
+    linker.define("spectest", name, Runtime::Table.new(Types::TableType.new(Types::Limits.new(10, 20, memory64: wide), T::FuncRef)))
+  end
 end
 
 def parse_text(src)
@@ -137,90 +145,126 @@ def load(dir, c)
   mod
 end
 
-cur = nil.as(Runtime::ModuleInstance?); named = {} of String => Runtime::ModuleInstance
-defs = {} of String => Runtime::CompiledModule
-act = ->(c : JSON::Any) {
-  a = c["action"]
-  inst = (m = a["module"]?) ? named[m.as_s]? : cur
-  raise Unsup.new("no module") unless inst
-  if a["type"].as_s == "get"
-    [inst.export?(a["field"].as_s).as(Runtime::Global).value]
-  else
-    inst.call(a["field"].as_s, a["args"].as_a.map { |x| arg(x) })
+# System threads for the `thread` command, which has to be able to run at the
+# same time as the commands after it.
+THREADS = Fiber::ExecutionContext::Parallel.new("threads", 4)
+
+# What the commands of a script, or of a thread in one, can refer to.
+class Session
+  @store = Runtime::Store.new
+  @linker = Runtime::Linker.new
+  @cur : Runtime::ModuleInstance?
+  @defs = {} of String => Runtime::CompiledModule
+  @threads = {} of String => Channel(Nil)
+
+  def initialize(@named = {} of String => Runtime::ModuleInstance)
+    spectest(@linker)
   end
-}
-JSON.parse(File.read(path))["commands"].as_a.each do |c|
-  t = c["type"].as_s; line = c["line"].as_i
-  begin
-    case t
-    when "module", "module_definition"
+
+  # Runs commands in a store of their own. They only know the shared module.
+  private def start_thread(c) : Nil
+    shared = {} of String => Runtime::ModuleInstance
+    c["shared_module"]?.try { |name| shared[name.as_s] = @named[name.as_s] }
+    done = @threads[c["name"].as_s] = Channel(Nil).new(1)
+    THREADS.spawn do
+      Session.new(shared).run(c["commands"].as_a)
+    ensure
+      done.send(nil)
+    end
+  end
+
+  def act(c : JSON::Any)
+    a = c["action"]
+    inst = (m = a["module"]?) ? @named[m.as_s]? : @cur
+    raise Unsup.new("no module") unless inst
+    if a["type"].as_s == "get"
+      [inst.export?(a["field"].as_s).as(Runtime::Global).value]
+    else
+      inst.call(a["field"].as_s, a["args"].as_a.map { |x| arg(x) })
+    end
+  end
+
+  def run(commands : Array(JSON::Any)) : Nil
+    commands.each do |c|
+      t = c["type"].as_s; line = c["line"].as_i
       begin
-        cur = nil if t == "module"
-        m = load(dir, c)
-        m = Runtime::CompiledModule.new(m, TIER)
-        if t == "module_definition"
-          defs[c["name"]?.try(&.as_s) || ""] = m
-        else
-          cur = Runtime::ModuleInstance.new(store, m, linker, LIMITS)
-          c["name"]?.try { |n| named[n.as_s] = cur.not_nil! }
+        case t
+        when "module", "module_definition"
+          begin
+            @cur = nil if t == "module"
+            m = load(DIR, c)
+            m = Runtime::CompiledModule.new(m, TIER)
+            if t == "module_definition"
+              @defs[c["name"]?.try(&.as_s) || ""] = m
+            else
+              @cur = Runtime::ModuleInstance.new(@store, m, @linker, LIMITS)
+              c["name"]?.try { |n| @named[n.as_s] = @cur.not_nil! }
+            end
+            rec t, "ok", line
+          rescue e
+            rec t, "FAIL", line, "#{e.class}: #{e.message}"
+          end
+        when "module_instance"
+          @cur = Runtime::ModuleInstance.new(@store, @defs[c["module"]?.try(&.as_s) || ""], @linker, LIMITS)
+          c["instance"]?.try { |n| @named[n.as_s] = @cur.not_nil! }
+          rec t, "ok", line
+        when "register"
+          inst = (n = c["name"]?) ? @named[n.as_s]? : @cur
+          raise Unsup.new("no module") unless inst
+          @linker.define_instance(c["as"].as_s, inst)
+          rec t, "ok", line
+        when "action" then act(c); rec t, "ok", line
+        when "assert_return"
+          r = act(c); ex = c["expected"].as_a
+          if r.size == ex.size && ex.each_with_index.all? { |x, i| match(x, r[i]) }
+            rec t, "ok", line
+          else
+            rec t, "WRONG", line, "#{c["action"]["field"]} expected #{ex.to_json} got #{r.map(&.to_s)}"
+          end
+        when "assert_trap", "assert_exhaustion", "assert_exception"
+          begin
+            act(c); rec t, "NOTRAP", line, c["text"]?.to_s
+          rescue e : Unsup
+            rec t, "NOMOD", line
+          rescue e
+            expected = case t
+                       when "assert_exception" then e.is_a?(Runtime::WasmException)
+                         # The suite sometimes adds the index of the element.
+                       else e.is_a?(Error::Trap) && c["text"].as_s.rstrip(" 0123456789") == e.message
+                       end
+            expected ? rec(t, "ok", line) : rec(t, "BADERR", line, "#{e.class}: #{e.message} (want #{c["text"]?})")
+          end
+        when "assert_invalid", "assert_malformed"
+          begin
+            m = load(DIR, c)
+            Validation::Validator.validate(m) unless c["module_type"].as_s == "text" && t == "assert_malformed"
+            rec t, "ACCEPTED", line, "#{c["module_type"]} #{c["text"]}"
+          rescue e
+            e.is_a?(Awsm::Error::Base) ? rec(t, "ok", line) : rec(t, "CRASHREJ", line, "#{e.class}: #{e.message}")
+          end
+        when "assert_unlinkable", "assert_uninstantiable"
+          begin
+            m = Runtime::CompiledModule.new(load(DIR, c), TIER)
+            Runtime::ModuleInstance.new(@store, m, @linker, LIMITS)
+            rec t, "ACCEPTED", line, c["text"].to_s
+          rescue e
+            expected = t == "assert_unlinkable" ? e.is_a?(Error::ImportError) : e.is_a?(Error::Trap)
+            matches = expected && e.message.not_nil!.includes?(c["text"].as_s)
+            matches ? rec(t, "ok", line) : rec(t, "BADERR", line, "#{e.class}: #{e.message} (want #{c["text"]?})")
+          end
+        when "thread"
+          start_thread(c); rec t, "ok", line
+        when "wait"
+          @threads[c["thread"].as_s].receive; rec t, "ok", line
+        else rec t, "SKIP", line
         end
-        rec t, "ok", line
-      rescue e
-        rec t, "FAIL", line, "#{e.class}: #{e.message}"
-      end
-    when "module_instance"
-      cur = Runtime::ModuleInstance.new(store, defs[c["module"]?.try(&.as_s) || ""], linker, LIMITS)
-      c["instance"]?.try { |n| named[n.as_s] = cur.not_nil! }
-      rec t, "ok", line
-    when "register"
-      inst = (n = c["name"]?) ? named[n.as_s]? : cur
-      raise Unsup.new("no module") unless inst
-      linker.define_instance(c["as"].as_s, inst)
-      rec t, "ok", line
-    when "action" then act.call(c); rec t, "ok", line
-    when "assert_return"
-      r = act.call(c); ex = c["expected"].as_a
-      if r.size == ex.size && ex.each_with_index.all? { |x, i| match(x, r[i]) }
-        rec t, "ok", line
-      else
-        rec t, "WRONG", line, "#{c["action"]["field"]} expected #{ex.to_json} got #{r.map(&.to_s)}"
-      end
-    when "assert_trap", "assert_exhaustion", "assert_exception"
-      begin
-        act.call(c); rec t, "NOTRAP", line, c["text"]?.to_s
       rescue e : Unsup
         rec t, "NOMOD", line
       rescue e
-        expected = case t
-                   when "assert_exception" then e.is_a?(Runtime::WasmException)
-                     # The suite sometimes adds the index of the element.
-                   else e.is_a?(Error::Trap) && c["text"].as_s.rstrip(" 0123456789") == e.message
-                   end
-        expected ? rec(t, "ok", line) : rec(t, "BADERR", line, "#{e.class}: #{e.message} (want #{c["text"]?})")
+        rec t, "ERROR", line, "#{e.class}: #{e.message}"
       end
-    when "assert_invalid", "assert_malformed"
-      begin
-        m = load(dir, c)
-        Validation::Validator.validate(m) unless c["module_type"].as_s == "text" && t == "assert_malformed"
-        rec t, "ACCEPTED", line, "#{c["module_type"]} #{c["text"]}"
-      rescue e
-        e.is_a?(Awsm::Error::Base) ? rec(t, "ok", line) : rec(t, "CRASHREJ", line, "#{e.class}: #{e.message}")
-      end
-    when "assert_unlinkable", "assert_uninstantiable"
-      begin
-        m = Runtime::CompiledModule.new(load(dir, c), TIER)
-        Runtime::ModuleInstance.new(store, m, linker, LIMITS)
-        rec t, "ACCEPTED", line, c["text"].to_s
-      rescue e
-        expected = t == "assert_unlinkable" ? e.is_a?(Error::ImportError) : e.is_a?(Error::Trap)
-        matches = expected && e.message.not_nil!.includes?(c["text"].as_s)
-        matches ? rec(t, "ok", line) : rec(t, "BADERR", line, "#{e.class}: #{e.message} (want #{c["text"]?})")
-      end
-    else rec t, "SKIP", line
     end
-  rescue e : Unsup
-    rec t, "NOMOD", line
-  rescue e
-    rec t, "ERROR", line, "#{e.class}: #{e.message}"
   end
 end
+
+Session.new.run(JSON.parse(File.read(PATH))["commands"].as_a)

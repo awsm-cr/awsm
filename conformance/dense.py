@@ -14,6 +14,8 @@ COMPARE = ["eq", "ne", "lt_s", "lt_u", "gt_s", "gt_u", "le_s", "le_u", "ge_s", "
 FLOAT = ["add", "sub", "mul", "div", "min", "max"]
 FLOAT_COMPARE = ["eq", "ne", "lt", "gt", "le", "ge"]
 ROUND = ["abs", "neg", "ceil", "floor", "trunc", "nearest", "sqrt"]
+ATOMIC = ["add", "sub", "and", "or", "xor", "xchg", "cmpxchg", "load"]
+WIDTHS = {"i32": ["", "8", "16"], "i64": ["", "8", "16", "32"]}
 TYPES = ["i32", "i64", "f32", "f64", "v128"]
 
 
@@ -82,8 +84,8 @@ def without_nan(t, value):
 class Function:
     """A function that calls only the given ones, so that everything terminates."""
 
-    def __init__(self, pick, callees):
-        self.pick, self.callees = pick, callees
+    def __init__(self, pick, callees, atomic, shared):
+        self.pick, self.callees, self.atomic, self.shared = pick, callees, atomic, shared
         self.types = pick.choice([["i32"], ["i32", "i64"], ["i32", "f64", "f32"], ["i32", "v128"], TYPES])
         self.locals = [t for t in self.types for _ in range(pick.choice([2, 3, 5, 12]))]
         pick.shuffle(self.locals)
@@ -108,6 +110,8 @@ class Function:
             return self.constant(t)
         if depth <= 0 or chance < .3:
             return self.get(t)
+        if self.atomic and t in WIDTHS and pick.random() < .15:
+            return self.atomic_value(t, depth)
         if chance < .5:
             return f"(select {self.value(t, depth - 1)} {self.value(t, depth - 1)} {self.value('i32', depth - 1)})"
         if chance < .56:
@@ -130,6 +134,31 @@ class Function:
             return f"(v128.and (local.tee $nan_v128 {text}) ({shape}.eq (local.get $nan_v128) (local.get $nan_v128)))"
         return text
 
+    def atomic_address(self, depth):
+        """An offset and address, which are aligned nearly always."""
+        offset = 1 if self.pick.random() < .01 else self.pick.choice([0, 8, 1000, 40000])
+        return f"offset={offset} {self.address(depth)}"
+
+    def atomic_value(self, t, depth):
+        pick, width = self.pick, self.pick.choice(WIDTHS[t])
+        if t == "i32" and pick.random() < .15:
+            if self.shared and pick.random() < .5:
+                other = pick.choice(["i32", "i64"])
+                # Nothing notifies it, so it is not equal or times out.
+                return f"(memory.atomic.wait{other[1:]} {self.atomic_address(0)} {self.value(other, 0)} (i64.const {pick.choice([0, 1000])}))"
+            return f"(memory.atomic.notify {self.atomic_address(depth - 1)} {self.value('i32', depth - 1)})"
+        operation, unsigned = pick.choice(ATOMIC), "_u" if width else ""
+        if operation == "load":
+            return f"({t}.atomic.load{width}{unsigned} {self.atomic_address(depth - 1)})"
+        name = f"{t}.atomic.rmw{width}.{operation}{unsigned}"
+        if operation == "cmpxchg" and pick.random() < .7:
+            # Expects what is there, but for bits that a narrow access ignores.
+            place = f"(i32.const {8 * pick.randrange(64)})"
+            expected = f"({t}.or ({t}.atomic.load{width}{unsigned} {place}) ({t}.const {pick.choice([0, 1 << 30]) if width else 0}))"
+            return f"({name} {place} {expected} {self.value(t, depth - 1)})"
+        operands = [self.value(t, depth - 1) for _ in range(2 if operation == "cmpxchg" else 1)]
+        return f"({name} {self.atomic_address(depth - 1)} {' '.join(operands)})"
+
     def address(self, depth):
         return f"(i32.and {self.value('i32', depth)} (i32.const 65520))"
 
@@ -147,6 +176,8 @@ class Function:
         if chance < .25 and nesting:
             return f"(block $b{nesting} {self.statements(nesting - 1)} (br_if $b{nesting} {self.value('i32', 2)}) {self.statements(nesting - 1)})"
         t = pick.choice(self.types)
+        if self.atomic and t in WIDTHS and pick.random() < .1:
+            return pick.choice(["(atomic.fence)", f"({t}.atomic.store{pick.choice(WIDTHS[t])} {self.atomic_address(2)} {self.value(t, 2)})"])
         if chance < .32:
             return f"({t}.store {self.address(2)} {without_nan(t, self.value(t, 2))})"
         if chance < .4:
@@ -167,11 +198,12 @@ class Function:
 def module(seed):
     """The text of a module that depends only on *seed*."""
     pick, functions, texts = random.Random(seed), [], []
+    atomic, shared = pick.random() < .5, pick.random() < .5
     for index in range(pick.randint(1, 4)):
-        function = Function(pick, functions[:])
+        function = Function(pick, functions[:], atomic, shared)
         texts.append(function.text(f"f{index}"))
         functions.append(function)
-    return '(module (memory (export "memory") 2)\n' + "\n".join(texts) + ")"
+    return '(module (memory (export "memory") ' + ("2 3 shared" if shared else "2") + ")\n" + "\n".join(texts) + ")"
 
 
 if __name__ == "__main__":

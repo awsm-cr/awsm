@@ -13,10 +13,11 @@ import argparse, collections, concurrent.futures as futures, os, random, shutil,
 
 import dense
 
-FEATURES = "gc=y,function-references=y,exceptions=y,tail-call=y,memory64=y,multi-memory=y,simd=y,extended-const=y"
+FEATURES = "gc=y,function-references=y,exceptions=y,tail-call=y,memory64=y,multi-memory=y,simd=y,extended-const=y,threads=y,shared-memory=y"
 # What wasmtime calls the traps whose names differ.
 REASONS = {"exception": "exception", "out of bounds table access": "table", "indirect call type mismatch": "type mismatch",
-           "uninitialized element": "uninitialized"}
+           "uninitialized element": "uninitialized", "unaligned atomic": "unaligned atomic",
+           "expected shared memory": "non-shared memory"}
 
 
 def tool(variable, name):
@@ -36,7 +37,7 @@ def generate(tools, directory, number):
         "--gc-enabled=" + chance(.6), "--exceptions-enabled=" + chance(.5), "--tail-call-enabled=" + chance(.6),
         "--simd-enabled=" + chance(.6), "--memory64-enabled=" + chance(.3), "--allow-start-export=" + chance(.2),
         "--disallow-traps=" + chance(.4), "--reference-types-enabled=true", "--bulk-memory-enabled=true", "--multi-value-enabled=true",
-        "--extended-const-enabled=true", "--relaxed-simd-enabled=false", "--threads-enabled=false", "--wide-arithmetic-enabled=false",
+        "--extended-const-enabled=true", "--relaxed-simd-enabled=false", "--threads-enabled=" + chance(.4), "--wide-arithmetic-enabled=false",
         "--custom-page-sizes-enabled=false", "--generate-custom-sections=false", "--min-funcs=3", "--max-memories=3", "--max-tables=3",
         "--max-memory32-bytes=2000000", "--max-memory64-bytes=2000000", "--max-table-elements=1000",
         f"--max-instructions={pick.choice([50, 300, 1000])}"]
