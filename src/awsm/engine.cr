@@ -17,6 +17,10 @@ module Awsm
   # instances. An engine may be shared between threads. Each instance gets its
   # own `Runtime::Store`.
   #
+  # Loading takes no more work than `Runtime::ExecutionLimits#max_compile_work`
+  # allows, and lets other fibers run now and then. Load in the block of
+  # `WorkLimit#apply` to be able to stop it.
+  #
   # ```
   # engine = Awsm::Engine.new
   # mod = engine.load_wat(%[(module (func (export "add") (param i32 i32) (result i32)
@@ -41,13 +45,13 @@ module Awsm
     # Parses and validates a binary module.
     # Raises `Error::ParseError` or `Error::ValidationError`.
     def load_bytes(bytes : Bytes) : Runtime::CompiledModule
-      @cache.fetch(:binary, bytes) { Runtime::CompiledModule.new(Binary::Parser.parse(bytes)) }
+      @cache.fetch(:binary, bytes) { limited { Runtime::CompiledModule.new(Binary::Parser.parse(bytes)) } }
     end
 
     # Parses and validates a module in the text format.
     # Raises `Error::ParseError` or `Error::ValidationError`.
     def load_wat(text : String) : Runtime::CompiledModule
-      @cache.fetch(:text, text.to_slice) { Runtime::CompiledModule.new(Text::Parser.parse(text)) }
+      @cache.fetch(:text, text.to_slice) { limited { Runtime::CompiledModule.new(Text::Parser.parse(text)) } }
     end
 
     # Instantiates a module that imports nothing.
@@ -112,6 +116,12 @@ module Awsm
         threads.close
         raise ex
       end
+    end
+
+    # Runs a block that loads something. Other fibers may run meanwhile, even
+    # without a limit.
+    private def limited(& : -> T) : T forall T
+      WorkLimit.new(@limits.max_compile_work).apply { yield }
     end
 
     private def build(mod : Runtime::CompiledModule, linker : Runtime::Linker, context : WASI::Preview1::Context? = nil) : Instance

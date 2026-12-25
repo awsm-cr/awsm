@@ -94,4 +94,11 @@ describe Awsm::Engine do
       response.close
     end
   end
+
+  it "limits the work of loading components" do
+    engine = Awsm::Engine.new(Awsm::Runtime::ExecutionLimits.new(max_compile_work: 20_000_u64))
+    bytes = assemble("(component (core module (func #{"nop " * 30_000})))")
+    expect_raises(Awsm::Error::WorkLimitExceeded) { engine.load_component(bytes) }
+    engine.load_component(assemble("(component (core module (func nop)))"))
+  end
 end

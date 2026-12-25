@@ -44,7 +44,8 @@ limits = Awsm::Runtime::ExecutionLimits.new(
   max_total_memory: 64_u64 << 20,  # for all memories and tables
   max_table_elements: 100_000,
   max_array_size: 16_u64 << 20,
-  max_object_memory: 64_u64 << 20)
+  max_object_memory: 64_u64 << 20,
+  max_compile_work: 100_000_000)   # loading, and compiling for each store
 
 engine = Awsm::Engine.new(limits)
 
@@ -72,7 +73,8 @@ end
 | Limit | Default | Bounds |
 | --- | --- | --- |
 | `ExecutionLimits#max_instructions` | none | Work of one call from the host. Bulk operations count by size. Components share it between all their instances, threads and callbacks |
-| `Store#interrupt` | | Time. Does not stop a host function that is running |
+| `Store#interrupt` | | Time, including that of compiling functions when they are first called. Does not stop a host function that is running |
+| `ExecutionLimits#max_compile_work` | none | Work of loading one module or component with an `Engine`, and of compiling for all instances of a store. `WorkLimit` does the same for any part of it |
 | `#max_stack_size` | 1 MiB | Stack of one call |
 | `#max_memory_pages`, `#max_table_elements` | 4 GiB, ten million | Each memory or table |
 | `#max_total_memory` | 8 GiB | All memories and tables of a store |
@@ -83,7 +85,7 @@ end
 
 Limits are for each store, so also limit how many guests run at the same time. Time that a guest spends waiting for the host does not count as instructions: use a time limit as well.
 
-- **Compiling** is not counted and cannot be interrupted. Its time grows with the size of the module, so limit the size of what you accept.
+- **Loading and compiling** do not count as instructions. `#max_compile_work` bounds them in units that take some ten to hundred nanoseconds each: a megabyte of ordinary code needs about a million to load and two million more to compile completely, but a hostile module can ask for hundreds of times that. To stop them after some time, load in the block of `WorkLimit#apply` and call `WorkLimit#interrupt` from another fiber or thread. A function whose compilation was stopped is as if it had never been called, and other stores can still use the module. Their memory is not limited, except by the work and the size of the input, so limit that too.
 - **Storage** is not limited, except that a file in a `vfs` may have at most 1 GiB. Give guests a `vfs` with quotas, as above, or a host directory on a volume of its own.
 
 ### Networks

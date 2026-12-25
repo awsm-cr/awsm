@@ -18,7 +18,7 @@ module Awsm
     # Decodes and validates a component. It can be run any number of times.
     # Raises `Error::ParseError` or `Error::ValidationError`.
     def load_component(bytes : Bytes) : Component::CompiledComponent
-      Component.load(bytes)
+      limited { Component.load(bytes) }
     end
 
     # Yields a WASI configuration that grants nothing, then runs *component*.

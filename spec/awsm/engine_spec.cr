@@ -157,4 +157,31 @@ describe Awsm::Engine do
       instance.close
     end
   end
+
+  it "limits the work of loading" do
+    engine = Awsm::Engine.new(Awsm::Runtime::ExecutionLimits.new(max_compile_work: 20_000_u64))
+    long = "(module (func (export \"f\") #{"nop " * 30_000}))"
+    expect_raises(Awsm::Error::WorkLimitExceeded) { engine.load_wat(long) }
+    bytes = Awsm::Binary::Encoder.encode(Awsm::Text::Parser.parse(long))
+    expect_raises(Awsm::Error::WorkLimitExceeded) { engine.load_bytes(bytes) }
+    # Every load may take as much, and nothing is left of the ones that failed.
+    3.times { |i| engine.load_wat("(module (func #{"nop " * (4000 + i)}))") }
+    expect_raises(Awsm::Error::WorkLimitExceeded) { engine.load_wat(long) }
+    # Compiling counts for the store of the instance.
+    instance = engine.instantiate(Awsm::Engine.new.load_bytes(bytes))
+    expect_raises(Awsm::Error::WorkLimitExceeded) { instance.call("f") }
+  end
+
+  it "lets other fibers stop loading" do
+    result = Channel(Exception?).new(1)
+    Fiber::ExecutionContext::Concurrent.new("load").spawn do
+      limit = Awsm::WorkLimit.new
+      spawn { limit.interrupt }
+      limit.apply { Awsm::Engine.new.load_wat("(module (func #{"nop " * 60_000}))") }
+      result.send(nil)
+    rescue ex
+      result.send(ex)
+    end
+    result.receive.should be_a(Awsm::Error::WorkInterrupted)
+  end
 end
