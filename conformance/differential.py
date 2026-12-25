@@ -98,6 +98,8 @@ def compare(wasmtime, call):
     output, error = process.stdout.decode("utf8", "replace"), process.stderr.decode("utf8", "replace")
     if "GC heap out of memory" in error:
         return "exceeds wasmtime's heap limit", None
+    if expected == "trap allocation size too large":
+        return "exceeds the runner's array limit", None
     if expected == "exception" or expected.startswith("trap "):
         reason = expected.removeprefix("trap ")
         if "null" in reason:

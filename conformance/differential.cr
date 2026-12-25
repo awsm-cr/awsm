@@ -9,7 +9,7 @@ include Awsm
 
 record Configuration, tier : JIT::Tier, metered : Bool do
   def limits : Runtime::ExecutionLimits
-    Runtime::ExecutionLimits.new(max_instructions: metered ? 1_u64 << 40 : nil, max_memory_pages: 100_u64, max_table_elements: 100_000_u64)
+    Runtime::ExecutionLimits.new(max_instructions: metered ? 1_u64 << 40 : nil, max_memory_pages: 100_u64, max_table_elements: 100_000_u64, max_array_size: 1_u64 << 20)
   end
 end
 
