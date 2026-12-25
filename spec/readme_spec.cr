@@ -19,7 +19,7 @@ describe "README.md" do
       File.copy(File.join(Programs::ROOT, "examples/preview1/hello.wasm"), File.join(directory, "program.wasm"))
       File.copy(File.join(Programs::ROOT, "examples/component/hello.wasm"), File.join(directory, "component.wasm"))
       paths = snippets.map_with_index do |snippet, index|
-        File.join(directory, "snippet#{index}.cr").tap { |path| File.write(path, snippet) }
+        File.join(directory, "#{File.basename(directory)}-#{index}.cr").tap { |path| File.write(path, snippet) }
       end
       EXPECTED.zip(Programs.run_all(paths, directory)) do |expected, result|
         result.error.should eq ""
