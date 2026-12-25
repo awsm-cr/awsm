@@ -190,7 +190,7 @@ Names from a module can contain anything, including control characters. They app
 
 ### Building components from Crystal
 
-`awsm-bindgen build` compiles what you give it, and macros in Crystal can run any program while it does. Build only sources that you trust, as with `crystal build`. The tools and libraries that it downloads are releases whose SHA-256 hashes are part of `awsm-bindgen`, so it does not depend on the servers. The garbage collector and the fibers of such a component are its own code, inside its sandbox.
+`awsm-bindgen build` compiles what you give it, and macros in Crystal can run any program while it does. Build only sources that you trust, as with `crystal build`. The tools and libraries that it downloads are releases whose SHA-256 hashes are part of `awsm-bindgen`, so it does not depend on the servers. The garbage collector and the fibers of such a component are its own code, inside its sandbox, and so are its pipes and its `HTTP::Server`. Only a program that requires `socket` can import `wasi:sockets`, and what it may do with that is up to the host, see [Networks](#networks).
 
 ## How it is tested
 
