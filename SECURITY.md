@@ -180,6 +180,10 @@ Names from a module can contain anything, including control characters. They app
 - A registry chooses where its clients ask for tokens, so use credentials that are only valid for that registry.
 - Machine code in the AOT cache is only loaded if it was signed with the key of the user who runs awsm. Keep that key out of reach of guests, like everything in your home directory.
 
+### Building components from Crystal
+
+`awsm-bindgen build` compiles what you give it, and macros in Crystal can run any program while it does. Build only sources that you trust, as with `crystal build`. The tools and libraries that it downloads are releases whose SHA-256 hashes are part of `awsm-bindgen`, so it does not depend on the servers. The garbage collector and the fibers of such a component are its own code, inside its sandbox.
+
 ## How it is tested
 
 - All 65,535 commands of the official WebAssembly testsuite, in both compiler tiers, with and without instruction counting, on `aarch64` and `x86_64`
