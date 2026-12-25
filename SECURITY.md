@@ -147,7 +147,7 @@ What it does not do:
 - Guests can still measure what others do with caches and other shared parts of the processor.
 - awsm does not ask the processor for timing that does not depend on data (`DIT` on Arm, `DOITM` on Intel). On Arm, a program can set it for the thread before it calls a guest that does cryptography.
 
-The guards of generated code cost 2 to 9 percent in optimized Rust programs on an Apple M5, and up to about 25 percent in loops that do little but check. They are on by default because awsm is made for code that its host does not trust. Programs that only run code they trust can leave them out with `-Dawsm_no_speculation_guards` when they are compiled.
+The guards of generated code are not free. On an Apple M5, six small Rust programs took about 5 to 25 percent more cycles once optimized, most where one load gives the address of the next, and up to about 5 percent more in baseline code. Loops that do little but check took up to about 45 percent more. They are on by default because awsm is made for code that its host does not trust. Programs that only run code they trust can leave them out with `-Dawsm_no_speculation_guards` when they are compiled.
 
 ### Names and messages
 
