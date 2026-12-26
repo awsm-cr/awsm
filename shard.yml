@@ -4,38 +4,53 @@ version: 0.1.0
 authors:
   - Stephen Belanger <admin@stephenbelanger.com>
 
-crystal: '>= 1.18.2'
+crystal: '>= 1.22.0'
 
 dependencies:
   awsm-ast:
     github: awsm-cr/awsm-ast
+    version: ~> 0.1.0
   awsm-asm:
     github: awsm-cr/awsm-asm
+    version: ~> 0.1.0
   awsm-wasm:
     github: awsm-cr/awsm-wasm
+    version: ~> 0.1.0
   awsm-wat:
     github: awsm-cr/awsm-wat
+    version: ~> 0.1.0
   awsm-wast:
     github: awsm-cr/awsm-wast
+    version: ~> 0.1.0
   awsm-validator:
     github: awsm-cr/awsm-validator
+    version: ~> 0.1.0
   awsm-jit:
     github: awsm-cr/awsm-jit
+    version: ~> 0.1.0
   awsm-runtime:
     github: awsm-cr/awsm-runtime
+    version: ~> 0.1.0
   awsm-wit:
     github: awsm-cr/awsm-wit
+    version: ~> 0.1.0
   awsm-component-ast:
     github: awsm-cr/awsm-component-ast
+    version: ~> 0.1.0
   awsm-component-wasm:
     github: awsm-cr/awsm-component-wasm
+    version: ~> 0.1.0
   awsm-component-validator:
     github: awsm-cr/awsm-component-validator
+    version: ~> 0.1.0
   awsm-component-runtime:
     github: awsm-cr/awsm-component-runtime
+    version: ~> 0.1.0
   awsm-wasi:
     github: awsm-cr/awsm-wasi
+    version: ~> 0.1.0
   awsm-wasi-http:
     github: awsm-cr/awsm-wasi-http
+    version: ~> 0.1.0
 
 license: MIT

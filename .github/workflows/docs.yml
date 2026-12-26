@@ -4,6 +4,9 @@ name: Documentation
 on:
   workflow_call:
 
+env:
+  SHARDS_OVERRIDE: .github/main.yml
+
 jobs:
   docs:
     name: Everything public is documented

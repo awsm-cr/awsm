@@ -52,6 +52,7 @@ Every change is tested on Linux with `aarch64` and `x86_64` against the [officia
    dependencies:
      awsm:
        github: awsm-cr/awsm
+       version: ~> 0.1.0
    ```
 
 2. Run `shards install`
@@ -155,7 +156,7 @@ For the standalone `awsm` CLI tool (running modules/components, assembling/disas
 
 ### Prerequisites
 
-- Crystal 1.18.2 or later
+- Crystal 1.22 or later
 - Shards (Crystal's dependency manager)
 
 ### Local Multi-Shard Development
@@ -171,6 +172,8 @@ dependencies:
 ```
 
 Then run `shards install` to link local paths without modifying `shard.yml`.
+
+`shard.yml` asks for released versions. To use the `main` branches of all shards instead, like CI does, run `SHARDS_OVERRIDE=.github/main.yml shards install`.
 
 ### Testing & Conformance
 
