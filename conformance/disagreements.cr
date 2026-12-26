@@ -41,6 +41,10 @@ class Disagreements
   # wasm-tools also has another opcode for `ref.i31_shared`, see `#for_tools`.
   UNCHECKED = /\Afunction \d+: something shared or thread-local must have a shared type|\Ashared functions cannot use the unshared global|\Aillegal opcode 0xfe 0x72/
 
+  # A function type alone in `(rec)` is the same as one without, so functions that spell out
+  # their type use it. wasm-tools defines another type for them, which leads to more indices.
+  LONE_TYPE = /\(rec(?:\s|\(;.*?;\))+\(type\b(?:[^()]|(\((?:[^()]|(?1))*\)))*\)(?:\s|\(;.*?;\))*\)/m
+
   # What wasm-tools does not know at all, in the text format and as bytes: wait queues,
   # `publish`, thread-local globals, and orderings of accesses to memories. The bytes can
   # also mean something else, so they count only with one of these problems.
@@ -62,6 +66,7 @@ class Disagreements
     characters = characters(data)
     differences = @shared_everything ? DIFFERENCES + [ORDERINGS] : DIFFERENCES
     return true if differences.any? { |difference| path.ends_with?(difference.extension) && difference.pattern.matches?(characters) }
+    return true if problem.nil? && path.ends_with?(".wat") && message.starts_with?("Invalid type index") && LONE_TYPE.matches?(characters)
     return UNCHECKED.matches?(message) unless problem
     @shared_everything && (unknown?(path, characters, problem) || outdated?(data, problem))
   end
