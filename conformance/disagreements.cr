@@ -48,6 +48,10 @@ class Disagreements
   UNKNOWN_TEXT  = /waitqueue|thread_local|\bpublish\b|\b(struct|array|global|table)\.wait\b|\bmemory\.wait(32|64)\b|\b(i32|i64)\.atomic\.[\w.]+(\s|\(;.*?;\)|\$\S+)+(acqrel|seqcst)|\batomic\.fence(\s|\(;.*?;\))+(acqrel|seqcst)/m
   UNKNOWN_BYTES = /[\x5B\x5C]|\xFE[\x05-\x0C\x0F]|\xFE\x03\x01|\xFE[\x10-\x4E][\x10-\x1F\x50-\x5F]|[\x64-\x7F][\x08\x09]/
 
+  # What tells on its own that wasm-tools lacks something: it has a feature of its own for
+  # `pause`, and no shared segments.
+  UNSUPPORTED = /acquire-release atomics support is not enabled|invalid flags byte in (data|element) segment/
+
   def initialize(@tools : String, @shared_everything : Bool)
   end
 
@@ -79,6 +83,7 @@ class Disagreements
 
   private def unknown?(path : String, characters : String, problem : String) : Bool
     return UNKNOWN_TEXT.matches?(characters) unless path.ends_with?(".wasm")
+    return true if UNSUPPORTED.matches?(problem)
     UNREADABLE.matches?(problem) && UNKNOWN_BYTES.matches?(characters)
   end
 
