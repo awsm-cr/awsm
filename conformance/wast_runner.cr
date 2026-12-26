@@ -24,8 +24,8 @@ PATH   = ARGV[0]
 DIR    = File.dirname(PATH)
 MODE   = ARGV[1]? || "default"
 LIMITS = Runtime::ExecutionLimits.new(max_instructions: MODE == "metered" ? 1_u64 << 40 : nil)
-TIER   = {"baseline" => JIT::Tier::Baseline, "optimized" => JIT::Tier::Optimized}[MODE]? || JIT::Tier::Automatic
-JIT::ModuleCode.optimize_after = 2 if MODE == "switching"
+TIER   = {"baseline" => JIT::Tier::Baseline, "optimized" => JIT::Tier::Optimized, "switching" => JIT::Tier::Synchronous}[MODE]? || JIT::Tier::Automatic
+JIT::ModuleCode.optimize_after = 2 if MODE.in?("switching", "background")
 # Proposals that are off by default.
 SHARED_EVERYTHING = ARGV[2]? == "shared-everything"
 

@@ -17,9 +17,9 @@ record Configuration, tier : JIT::Tier, metered : Bool do
 end
 
 # Few enough that most loops go on with optimized code at some time.
-JIT::ModuleCode.optimize_after = 3
+JIT::ModuleCode.optimize_after = 2
 
-CONFIGURATIONS = [JIT::Tier::Baseline, JIT::Tier::Optimized, JIT::Tier::Automatic].flat_map do |tier|
+CONFIGURATIONS = [JIT::Tier::Baseline, JIT::Tier::Optimized, JIT::Tier::Synchronous, JIT::Tier::Automatic].flat_map do |tier|
   [Configuration.new(tier, false), Configuration.new(tier, true)]
 end
 

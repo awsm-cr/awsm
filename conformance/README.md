@@ -22,7 +22,8 @@ It needs [`wasm-tools`](https://github.com/bytecodealliance/wasm-tools) 1.264.0.
 | `default` | as users run it |
 | `metered` | with instruction counting |
 | `baseline`, `optimized` | everything compiled with that tier |
-| `switching` | functions optimized after two calls or iterations, also in the middle of loops |
+| `switching` | functions optimized when they ran twice, also in the middle of loops |
+| `background` | the same on another thread, while they run |
 | `encode` | modules decoded and encoded again by awsm first |
 | `text` | modules printed as text by `wasm-tools` and parsed by awsm |
 
@@ -32,7 +33,7 @@ Files that are fetched or generated go to `conformance/.work`. [`driver.cr`](htt
 
 ## Random modules
 
-`run_differential.cr` finds what the testsuite does not cover. It generates modules, half of them with `wasm-tools smith` and half with `Generators::Dense`, whose functions compute with few locals like compiled programs do, and calls every function they export with random arguments. Both tiers, with and without metering, must return the same and leave the same state behind. So must four threads that share a module while it is compiled and optimized, for one module in eight. Half of the modules of `Generators::Dense` use atomic instructions, and some of `wasm-tools smith` do. A sample of the calls is repeated in [`wasmtime`](https://github.com/bytecodealliance/wasmtime) 52.0.1, which must agree on results and trap reasons.
+`run_differential.cr` finds what the testsuite does not cover. It generates modules, half of them with `wasm-tools smith` and half with `Generators::Dense`, whose functions compute with few locals like compiled programs do, and calls every function they export with random arguments. Both tiers and changing from one to the other, with and without metering, must return the same and leave the same state behind. So must four threads that share a module while it is compiled and optimized, for one module in eight. Half of the modules of `Generators::Dense` use atomic instructions, and some of `wasm-tools smith` do. A sample of the calls is repeated in [`wasmtime`](https://github.com/bytecodealliance/wasmtime) 52.0.1, which must agree on results and trap reasons.
 
 ```sh
 crystal build --release conformance/differential.cr -o differential
