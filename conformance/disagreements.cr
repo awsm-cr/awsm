@@ -38,7 +38,8 @@ class Disagreements
   # The other way around, what awsm says about locals, which have to be shared in shared
   # functions, and about what shared globals start with. The overview does not mention the
   # latter. awsm treats it like shared segments in the tests of the proposal.
-  UNCHECKED = /\Afunction \d+: something shared or thread-local must have a shared type|\Ashared functions cannot use the unshared global/
+  # wasm-tools also has another opcode for `ref.i31_shared`, see `#for_tools`.
+  UNCHECKED = /\Afunction \d+: something shared or thread-local must have a shared type|\Ashared functions cannot use the unshared global|\Aillegal opcode 0xfe 0x72/
 
   # What wasm-tools does not know at all, in the text format and as bytes: wait queues,
   # `publish`, thread-local globals, and orderings of accesses to memories. The bytes can
