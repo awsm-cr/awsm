@@ -51,7 +51,8 @@ limits = Awsm::Runtime::ExecutionLimits.new(
   max_object_memory: 64_u64 << 20,
   max_compile_work: 100_000_000)   # loading, and compiling for each store
 
-engine = Awsm::Engine.new(limits)
+# For everything that this engine runs, together.
+engine = Awsm::Engine.new(limits, memory_budget: Awsm::Runtime::MemoryBudget.new(1_u64 << 30))
 
 config = Awsm::WASI::Config.new
 config.max_descriptors = 64
@@ -78,7 +79,7 @@ end
 | --- | --- | --- |
 | `ExecutionLimits#max_instructions` | none | Work of one call from the host. Bulk operations count by size. Components share it between all their instances, threads and callbacks |
 | `Store#interrupt` | | Time, including that of compiling functions when they are first called. Does not stop a host function that is running |
-| `ExecutionLimits#max_compile_work` | none | Work of loading one module or component with an `Engine`, and of compiling for all instances of a store. `WorkLimit` does the same for any part of it |
+| `ExecutionLimits#max_compile_work` | none | Work of loading one module or component with an `Engine`, and of compiling for all instances of a store. `WorkLimit` does the same for parsing, decoding, validating, printing and compiling, one by one, and for WIT |
 | `#max_stack_size` | 1 MiB | Stack of one call |
 | `#max_memory_pages`, `#max_table_elements` | 4 GiB, ten million | Each memory or table |
 | `#max_total_memory` | 8 GiB | All memories and tables of a store |
@@ -87,14 +88,16 @@ end
 | `Component::Store#max_handles`, `#max_threads`, `#max_instances` | 1,000,000, 10,000, 10,000 | Handles, threads and instances of components |
 | `Component::Store#max_call_size` | 256 MiB | Values passed in one call between components or to the host |
 | `WASI::Config#max_descriptors` | 1024 | Open files and sockets, calls in progress, and closing connections |
+| `WASI::Config#max_listing_memory` | 64 MiB | Names of files that the guest has asked for and not read yet. One directory can always be listed |
 
 Each memory with 32-bit addresses also takes a little more than 4 GiB of address space, but not of memory, even if its maximum is a single page. A process usually has room for about 32,000 of them, and for only about 120 where the system gives it 39 bits of address space. A limit such as `ulimit -v` must leave that much. If there is no room, creating the memory raises an error, and no code runs without this protection. A module can have 100 memories, so a limit of instances alone does not bound this.
 
 Limits are for each store, so share a `MemoryBudget` between them (`Awsm::Engine.new(memory_budget: …)` does it for everything the engine runs), and also limit how many guests run at the same time. Time that a guest spends waiting for the host does not count as instructions: use a time limit as well.
 
 - **Loading and compiling** do not count as instructions. `#max_compile_work` bounds them in units that take some ten to hundred nanoseconds each: a megabyte of ordinary code needs about a million to load and two million more to compile completely, but a hostile module can ask for hundreds of times that. To stop them after some time, load in the block of `WorkLimit#apply` and call `WorkLimit#interrupt` from another fiber or thread. A function whose compilation was stopped is as if it had never been called, and other stores can still use the module. Their memory is not limited, except by the work and the size of the input, so limit that too.
+- **Objects** are counted as if none was ever freed. Only when that reaches `#max_object_memory` awsm finds out what is in use, for which it collects the garbage of the whole process and looks at every object. Guests could ask for that all the time, so all that need it wait together until others had three times as long as it takes. A guest that needs nearly as much as it may have is therefore slow, and traps once more than seven eighths are in use after a collection.
 - **Gas metering** by `awsm-opt` is for deterministic prices, not a replacement for `max_instructions`. Its counter belongs to an instance, so every thread that a program starts with `wasi-threads` gets a full one. If the module exports its counter, whoever can use the exports can change it.
-- **Storage** is not limited, except that a file in a `vfs` may have at most 1 GiB. Give guests a `vfs` with quotas, as above, or a host directory on a volume of its own.
+- **Storage** is not limited, except that a file in a `vfs` may have at most 1 GiB. Files that were deleted while they are open, and are only in memory, may take as much together. Give guests a `vfs` with quotas, as above, or a host directory on a volume of its own.
 
 ### Networks
 
@@ -108,7 +111,7 @@ Limits are for each store, so share a `MemoryBudget` between them (`Awsm::Engine
 
 | `awsm serve` | In code | Default | Bounds |
 | --- | --- | --- | --- |
-| `--timeout` | `ComponentHandler#time_limit`, `ComponentFilter#time_limit` | 30 seconds | Time from a request to the end of its response, including compiling |
+| `--timeout` | `ComponentHandler#time_limit`, `ComponentFilter#time_limit` | 30 seconds | Time from a request to the end of its response, including compiling, and including a body that comes from another server |
 | `--max-total-memory` | `#memory_budget` of both | 2 GiB | Memory of the instances of all requests together. `serve` has one budget for the handler and its filters; in code, give them the same one |
 | `--max-memory` | `ExecutionLimits` | 256 MiB, in code 8 GiB | Memory of one instance |
 | `--max-connections` | `Server.new` | 256 | Requests at a time. Others wait |
@@ -200,7 +203,7 @@ Names from a module can contain anything, including control characters. They app
 
 ## How it is tested
 
-- All 65,535 commands of the official WebAssembly testsuite, in both compiler tiers, with and without instruction counting, on `aarch64` and `x86_64`
+- All 65,563 commands of the official WebAssembly testsuite, in both compiler tiers and while functions change from one to the other, with and without instruction counting, on `aarch64` and `x86_64`
 - Random modules, whose results must be the same in every configuration and in [wasmtime](https://wasmtime.dev), also while several threads share one that is being optimized
 - Generated code of both architectures and tiers, in which a test follows every address to see that nothing unguarded is used
 - Mutated modules, components, WAT and WIT, which must be refused properly or run the same in both tiers. Every run of CI uses another seed. See [`conformance`](conformance#broken-input)

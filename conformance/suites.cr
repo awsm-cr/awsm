@@ -41,7 +41,7 @@ class Suite
 
   # Whether awsm has to convert a script, because wasm-tools cannot read it.
   def converted?(script : String) : Bool
-    @name == "shared-everything" && script.starts_with?(/orderings\/|binaryen\/|awsm\//)
+    @name == "custom" || (@name == "shared-everything" && script.starts_with?(/orderings\/|binaryen\/|awsm\//))
   end
 
   # Whether a script may use the shared-everything-threads proposal.
@@ -84,7 +84,10 @@ class Suite
     "tools/descriptors"        => "needs the custom-descriptors proposal as well",
   }, spellings: {"acq_rel" => "acqrel"})
 
-  ALL = {CORE, THREADS, SHARED_EVERYTHING}.to_h { |suite| {suite.name, suite} }
+  # Annotations and custom sections. wasm-tools cannot convert the assertions.
+  CUSTOM = new("custom", [Source.new("WebAssembly/spec", CORE.sources.first.commit, {"" => "test/custom"})])
+
+  ALL = {CORE, CUSTOM, THREADS, SHARED_EVERYTHING}.to_h { |suite| {suite.name, suite} }
 
   # What to change in scripts that awsm converts: Binaryen lets read-modify-write
   # instructions on objects have two orderings or none, and calls every null reference

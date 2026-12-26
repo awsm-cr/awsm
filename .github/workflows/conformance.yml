@@ -108,8 +108,8 @@ jobs:
         working-directory: awsm
         run: |
           status=0
-          for suite in core threads shared-everything; do
-            for mode in default metered baseline optimized encode text; do
+          for suite in core custom threads shared-everything; do
+            for mode in default metered baseline optimized switching encode text; do
               echo "::group::$suite $mode"
               ./run_testsuite ./wast_runner --suite $suite --mode $mode || status=1
               echo "::endgroup::"

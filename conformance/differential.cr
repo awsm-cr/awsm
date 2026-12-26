@@ -16,7 +16,10 @@ record Configuration, tier : JIT::Tier, metered : Bool do
   end
 end
 
-CONFIGURATIONS = [JIT::Tier::Baseline, JIT::Tier::Optimized].flat_map do |tier|
+# Few enough that most loops go on with optimized code at some time.
+JIT::ModuleCode.optimize_after = 3
+
+CONFIGURATIONS = [JIT::Tier::Baseline, JIT::Tier::Optimized, JIT::Tier::Automatic].flat_map do |tier|
   [Configuration.new(tier, false), Configuration.new(tier, true)]
 end
 
@@ -90,8 +93,7 @@ end
 
 THREADS = 4
 CONTEXT = Fiber::ExecutionContext::Parallel.new("differential", THREADS)
-# A function is optimized after 1000 calls, two of which are in each round.
-ROUNDS = 130
+ROUNDS  = 130
 
 # Yields what went wrong on each thread.
 def share(mod : AST::Module, calls : Array(Repeat), & : String ->) : Nil

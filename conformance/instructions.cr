@@ -15,6 +15,8 @@ module Instructions
       AST::AtomicOpcode.values.map(&.to_name) - ["pause", "publish"]
     when "shared-everything"
       ["pause", "publish", "ref.i31_shared"] + AST::AtomicObjectOpcode.values.map(&.to_name) + AST::WaitQueueOpcode.values.map(&.to_name)
+    when "custom"
+      [] of String
     else
       raise "Unknown suite #{suite}"
     end.uniq!

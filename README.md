@@ -42,7 +42,7 @@ Optional standalone shards for HTTP, codegen, component composition, binary opti
 
 ## Status
 
-Every change is tested on Linux with `aarch64` and `x86_64` against the [official WebAssembly testsuite](conformance), of which all 65,535 commands must pass. awsm is new and has not had an independent audit: read [SECURITY.md](SECURITY.md) before you run modules you do not trust.
+Every change is tested on Linux with `aarch64` and `x86_64` against the [official WebAssembly testsuite](conformance), of which all 65,563 commands must pass. awsm is new and has not had an independent audit: read [SECURITY.md](SECURITY.md) before you run modules you do not trust.
 
 ## Installation
 

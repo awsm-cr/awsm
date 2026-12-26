@@ -7,6 +7,8 @@ crystal build --release conformance/wast_runner.cr -o wast_runner
 crystal run conformance/run.cr -- ./wast_runner
 ```
 
+`--suite custom` runs the tests that the specification has for [annotations and custom sections](https://github.com/WebAssembly/spec/tree/main/test/custom). awsm converts these scripts itself. The specification has tests for the older exception instructions too, in `test/legacy`. They are left out, since WebAssembly 3.0 does not have these instructions, and awsm rejects them.
+
 `--suite threads` runs the testsuite of the [threads proposal](https://github.com/WebAssembly/threads), which is not part of WebAssembly 3.0. It includes the core testsuite as it was some years ago. 30 of its assertions expect modules to be rejected that WebAssembly 3.0 accepts or rejects for another reason; `suites.cr` lists each with the reason, and fails if one of them passes.
 
 `--suite shared-everything` runs the tests of the unfinished [shared-everything-threads proposal](https://github.com/WebAssembly/shared-everything-threads) and those that `wasm-tools` has for it, also with the proposal turned off. Few of them run anything. `suites.cr` lists the scripts it leaves out, with the reasons, and one assertion that the proposal has overtaken. The last release of `wasm-tools` encodes two kinds of instructions like an older version of the proposal, which `run.cr` corrects.
@@ -20,6 +22,7 @@ It needs [`wasm-tools`](https://github.com/bytecodealliance/wasm-tools) 1.264.0.
 | `default` | as users run it |
 | `metered` | with instruction counting |
 | `baseline`, `optimized` | everything compiled with that tier |
+| `switching` | functions optimized after two calls or iterations, also in the middle of loops |
 | `encode` | modules decoded and encoded again by awsm first |
 | `text` | modules printed as text by `wasm-tools` and parsed by awsm |
 

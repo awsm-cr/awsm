@@ -25,6 +25,7 @@ MODES = {
   "metered"   => "count instructions",
   "baseline"  => "compile everything with that tier",
   "optimized" => "compile everything with that tier",
+  "switching" => "optimize functions, also in the middle of loops, after two calls or iterations",
   "encode"    => "re-encode every module with awsm and run the result",
   "text"      => "compile modules that wasm-tools printed, or awsm for converted scripts, with awsm's WAT parser",
 }

@@ -25,6 +25,7 @@ DIR    = File.dirname(PATH)
 MODE   = ARGV[1]? || "default"
 LIMITS = Runtime::ExecutionLimits.new(max_instructions: MODE == "metered" ? 1_u64 << 40 : nil)
 TIER   = {"baseline" => JIT::Tier::Baseline, "optimized" => JIT::Tier::Optimized}[MODE]? || JIT::Tier::Automatic
+JIT::ModuleCode.optimize_after = 2 if MODE == "switching"
 # Proposals that are off by default.
 SHARED_EVERYTHING = ARGV[2]? == "shared-everything"
 
@@ -288,7 +289,7 @@ class Session
                        end
             expected ? rec(t, "ok", line) : rec(t, "BADERR", line, "#{e.class}: #{e.message} (want #{c["text"]?})")
           end
-        when "assert_invalid", "assert_malformed"
+        when "assert_invalid", "assert_malformed", "assert_malformed_custom", "assert_invalid_custom"
           begin
             m = load(DIR, c)
             Validation::Validator.validate(m, shared_everything: SHARED_EVERYTHING) unless c["module_type"].as_s == "text" && t == "assert_malformed"
