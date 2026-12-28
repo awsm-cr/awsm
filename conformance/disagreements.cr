@@ -46,6 +46,10 @@ class Disagreements
   # their type use it. wasm-tools defines another type for them, which leads to more indices.
   LONE_TYPE = /\(rec(?:\s|\(;.*?;\))+\(type\b(?:[^()]|(\((?:[^()]|(?1))*\)))*\)(?:\s|\(;.*?;\))*\)/m
 
+  # An import with one name in a core module comes from the compact imports proposal, which
+  # awsm does not have. Components have such imports too, so it only counts where awsm stops.
+  COMPACT_IMPORT = /\(import\s+"[^"]*"\s+\z/
+
   # What wasm-tools does not know at all, in the text format and as bytes: wait queues,
   # `publish`, thread-local globals, and orderings of accesses to memories. The bytes can
   # also mean something else, so they count only with one of these problems.
@@ -68,6 +72,7 @@ class Disagreements
     differences = @shared_everything ? DIFFERENCES + [ORDERINGS] : DIFFERENCES
     return true if differences.any? { |difference| path.ends_with?(difference.extension) && difference.pattern.matches?(characters) }
     return true if problem.nil? && path.ends_with?(".wat") && message.starts_with?("Invalid type index") && LONE_TYPE.matches?(characters)
+    return true if problem.nil? && path.ends_with?(".wat") && compact_import?(characters, message)
     return UNCHECKED.matches?(message) unless problem
     @shared_everything && (unknown?(path, characters, problem) || outdated?(data, problem))
   end
@@ -85,6 +90,12 @@ class Disagreements
       end
     end
     data
+  end
+
+  private def compact_import?(characters : String, message : String) : Bool
+    return false unless position = message.match(/\A(\d+):(\d+): unexpected token \(/)
+    line = characters.lines[position[1].to_i - 1]? || return false
+    COMPACT_IMPORT.matches?(line[0, position[2].to_i - 1])
   end
 
   private def unknown?(path : String, characters : String, problem : String) : Bool
