@@ -35,11 +35,12 @@ class Disagreements
     {/shared functions cannot access unshared functions/, /\A[\x02-\x04\x06\x1F]/},
   ]
 
-  # The other way around, what awsm says about locals, which have to be shared in shared
-  # functions, and about what shared globals start with. The overview does not mention the
+  # The other way around, what awsm says about locals and operands, which have to be shared in
+  # shared functions, and about what shared globals start with. wasm-tools does not even
+  # reject `(func (shared) (local anyref))`. The overview does not mention the
   # latter. awsm treats it like shared segments in the tests of the proposal.
   # wasm-tools also has another opcode for `ref.i31_shared`, see `#for_tools`.
-  UNCHECKED = /\Afunction \d+: something shared or thread-local must have a shared type|\Ashared functions cannot use the unshared global|\Aillegal opcode 0xfe 0x72/
+  UNCHECKED = /\Afunction \d+: something shared or thread-local must have a shared type|\Afunction \d+: shared functions cannot use values of the unshared type|\Ashared functions cannot use the unshared global|\Aillegal opcode 0xfe 0x72/
 
   # A function type alone in `(rec)` is the same as one without, so functions that spell out
   # their type use it. wasm-tools defines another type for them, which leads to more indices.
